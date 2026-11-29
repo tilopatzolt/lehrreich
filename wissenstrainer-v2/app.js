@@ -2,6 +2,7 @@
 import {
   tag, woche, istNeu, istFaellig, bewerten, paketFertig,
   planWarteschlange, schwierigeKarten, freieKarten, faelligVorschau, MAX_STUFE,
+  fachVon, faecher, nachholenVorn, nachholenMerken, ENDGUELTIG, FACH_TAGE,
 } from "./kern.js";
 import {
   db, laden, speichern, beispielLaden, allesZuruecksetzen, bereich, paket, karte, stand,
@@ -15,7 +16,7 @@ import {
   erinnerungSchluessel, aboSpeichern, aboEntfernen, erinnerungStandMelden,
 } from "./github.js";
 
-const APP_STAND = "24.11.2026";
+const APP_STAND = "29.11.2026";
 
 /* ============================================================
    Hilfen
@@ -116,9 +117,14 @@ function bildHTML(art, o = {}, stil = "") {
   return `<span class="bild bild-${art}" style="${skala}${stil}" data-platz="${esc(JSON.stringify(platz))}">${inhalt}</span>`;
 }
 
-// Ersatz-Reihenfolge: nächste Datei versuchen, zuletzt Platzhalter
+// Ersatz-Reihenfolge: nächste Datei versuchen, zuletzt Platzhalter.
+// Ein abgebrochenes Laden (Bild schon wieder vom Bildschirm verschwunden) zählt nicht als fehlend,
+// und jede Datei bekommt einen zweiten Versuch am Server vorbei, bevor sie als fehlend gilt.
 window.wtBildFehlt = (img) => {
-  fehlend.add(img.getAttribute("src").replace(/^img\//, ""));
+  if (!img.isConnected) return;
+  const src = img.getAttribute("src");
+  if (!src.includes("?")) { img.src = `${src}?neu=${Date.now()}`; return; }
+  fehlend.add(src.replace(/^img\//, "").replace(/\?.*$/, ""));
   const rest = JSON.parse(img.dataset.rest || "[]").filter((x) => !fehlend.has(x.src));
   if (rest.length) {
     img.dataset.rest = JSON.stringify(rest.slice(1));
@@ -387,7 +393,18 @@ function paketStufe(p) {
    ============================================================ */
 
 const STATUS_WORT = (st) => !st ? "" : st.s === "entwurf" ? "zum Sichten" : st.s === "verworfen" ? "verworfen"
-  : st.wdh === 0 ? "neu" : st.zuletzt === "gewusst" ? "gewusst" : "nochmal";
+  : st.wdh === 0 ? "neu" : fachVon(st) === ENDGUELTIG ? "endgültig gewusst" : st.zuletzt === "nochmal" ? `nochmal · Fach ${fachVon(st)}` : `Fach ${fachVon(st)}`;
+
+// Lernbox: sieben Fächer nebeneinander, darin die Zahl der Karten
+const FACH_WORT = ["neu / nochmal", ...FACH_TAGE.slice(1).map((t) => t === 365 ? "1 Jahr" : t === 1 ? "1 Tag" : `${t} Tage`), "endgültig"];
+function lernboxHTML(karten) {
+  const z = faecher(karten, db.stand.karten);
+  if (!z.some(Boolean)) return "";
+  return `<h2 class="zw abschnitt">Lernbox</h2>
+    <div class="lernbox" role="list">${z.map((n, i) => `<div class="fach ${i === ENDGUELTIG ? "fertig" : ""} ${n ? "" : "leer"}" role="listitem" aria-label="Fach ${i}: ${mehrzahl(n, "Karte", "Karten")}, ${FACH_WORT[i]}">
+      <b>${n}</b><small>${i === 0 ? "Fach 0" : i === ENDGUELTIG ? "fertig" : `Fach ${i}`}</small></div>`).join("")}</div>
+    <p class="neben lernbox-text">Gewusst: ein Fach weiter. Nicht gewusst: zwei zurück. Wieder dran nach 1, 3, 7, 24 Tagen und 1 Jahr, danach endgültig gewusst.</p>`;
+}
 
 function zeigePaket(v, id) {
   const p = paket(id);
@@ -418,6 +435,7 @@ function zeigePaket(v, id) {
         <button class="knopf zweit" data-teilen>${p.geteilt || p.herkunft === "oeffentlich" ? "Öffentlich" : "Teilen"}</button>
         <a class="knopf zweit" href="#/zettel/${encodeURIComponent(p.id)}">Lernzettel</a>
       </div>
+      ${lernboxHTML(karten)}
       ${(p.quellen || []).length ? `<h2 class="zw abschnitt">Dokumente</h2>
         <div class="zeilen">${p.quellen.map((q) => `<div class="zeile"><span class="zeile-text">${esc(q.titel)}</span><span class="rechts">${esc(q.herausgeber || "")}</span></div>`).join("")}</div>` : ""}
       <h2 class="zw abschnitt">Karten</h2>
@@ -719,6 +737,11 @@ function rundeBauen(art, id) {
   // im Bereich oder Paket ohne Fälliges: frei üben
   if (!liste.length && art === "bereich") liste = freieKarten(kartenVonBereich(id), db.stand.karten);
   if (!liste.length && art === "paket") liste = freieKarten(kartenVonPaket(id), db.stand.karten);
+  // eben nicht gewusste Karten kommen gleich am Anfang des nächsten Stapels
+  const pool = art === "plan" ? planKarten()
+    : art === "bereich" || art === "frei" ? kartenVonBereich(id)
+      : art === "paket" || art === "paketfrei" ? kartenVonPaket(id) : liste;
+  liste = nachholenVorn(liste, db.stand.nachholen, pool, db.stand.karten);
   return { art, id, karten: liste.slice(0, db.einst.rundenGroesse).map((k) => k.id), i: 0, ergebnis: [], fertig: false };
 }
 
@@ -733,11 +756,12 @@ function zeigeLernen(v, art = "plan", id) {
   const k = karte(runde.karten[runde.i]);
   const p = paket(k.paket);
   const gesamt = runde.karten.length;
+  if (runde.i === 0) feierVorladen();
   v.innerHTML = `
     <section class="lernen">
       <div class="lernen-kopf">
         <a class="tipp" href="#/welt" aria-label="Lernrunde beenden">${ic("schliessen")}</a>
-        <div class="kloetze" aria-hidden="true">${runde.karten.map((_, j) => `<i class="${j < runde.i ? "ok" : j === runde.i ? "jetzt" : ""}"></i>`).join("")}</div>
+        <div class="kloetze" aria-hidden="true">${runde.karten.map((_, j) => `<i class="${j < runde.i ? (runde.ergebnis[j] === "nochmal" ? "nein" : "ok") : j === runde.i ? "jetzt" : ""}"></i>`).join("")}</div>
         <span class="zahl">${runde.i + 1}/${gesamt}</span>
       </div>
       <div class="lernkarte-platz">
@@ -792,6 +816,7 @@ function werten(k, urteil) {
   const st = stand(k.id);
   const war = { neu: istNeu(st), faellig: istFaellig(st, heute()) };
   db.stand.karten[k.id] = bewerten(st, urteil, heute(), { planen: war.neu || war.faellig });
+  db.stand.nachholen = nachholenMerken(db.stand.nachholen, k.id, urteil);
   const log = (db.stand.log[heute()] ||= { gelernt: 0, neu: 0 });
   log.gelernt++;
   if (war.neu) log.neu++;
@@ -850,6 +875,15 @@ function fliegen(el, richtung, danach) {
    4 · Runde geschafft
    ============================================================ */
 
+// Figur und nächste Gabe schon während der Runde laden, damit sie beim Jubel sofort da sind
+function feierVorladen() {
+  const gabe = ((db.stand.zuckertuete || 0) % 4) + 1;
+  for (const [art, o] of [["figur", { stufe: db.stand.figur.stufe, zustand: "jubel" }], ["gabe", { nummer: gabe }]]) {
+    const datei = bildpfad(art, o, modus()).k[0]?.src;
+    if (datei) new Image().src = `img/${datei}`;
+  }
+}
+
 function zeigeGeschafft(v) {
   if (!runde?.fertig) { location.replace("#/welt"); return; }
   const n = runde.karten.length;
@@ -882,7 +916,8 @@ function zeigeGeschafft(v) {
       </div>
     </section>`;
   // Bewegung erst starten, wenn Figur und Gabe geladen sind (sonst ist sie vorbei, bevor man sie sieht)
-  const bilder = $$(".feier-bild img", v).map((img) => img.decode?.().catch(() => {}) ?? Promise.resolve());
+  const bilder = $$(".feier-bild img", v).map((img) => img.complete ? Promise.resolve()
+    : new Promise((ok) => { img.addEventListener("load", ok, { once: true }); img.addEventListener("error", ok, { once: true }); }));
   Promise.race([Promise.all(bilder), new Promise((ok) => setTimeout(ok, 1500))])
     .then(() => requestAnimationFrame(() => $(".feier", v)?.classList.add("los")));
   $("[data-nochmal]", v).onclick = () => {
@@ -930,6 +965,7 @@ function zeigeFortschritt(v) {
       <p class="neben mittig" style="margin-top:16px">${s < MAX_STUFE ? `Noch 1 Bereich ganz lernen bis Stufe ${s + 1}` : "Höchste Stufe erreicht."}</p>
       ${fast.length ? `<h2 class="zw" style="margin:24px 0 12px">Fast fertig</h2>
         <div class="zeilen">${fast.map(({ p, z }) => `<button class="zeile" data-paket="${esc(p.id)}"><span class="zeile-text">${esc(p.name)}</span><span class="rechts">noch ${mehrzahl(z.aktiv - z.gewusst, "Karte", "Karten")}</span></button>`).join("")}</div>` : ""}
+      ${lernboxHTML(planKarten())}
     </div>`;
   $$("[data-paket]", v).forEach((x) => x.onclick = () => { location.hash = `#/lernen/paketfrei/${encodeURIComponent(x.dataset.paket)}`; });
 }

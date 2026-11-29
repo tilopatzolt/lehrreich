@@ -30,27 +30,59 @@ export function neuerStand(s = "entwurf") {
   return { s, faellig: null, iv: 0, ease: 2.5, wdh: 0, fehler: 0, zuletzt: null };
 }
 
+/* ---------- Lernbox ---------- */
+
+// Wie in einer Karteikasten-Lernbox: gewusst → ein Fach weiter, nicht gewusst → zwei Fächer zurück.
+// Fach 0 = neu oder gerade nicht gewusst (sofort wieder dran) · Fach 1–5 = wieder dran nach so vielen Tagen
+// · Fach 6 = endgültig gewusst, kommt im Lernplan nicht mehr.
+export const FACH_TAGE = [0, 1, 3, 7, 24, 365];
+export const ENDGUELTIG = 6;
+export const ZURUECK = 2;
+
+// Fach einer Karte; ältere Stände (vor der Lernbox) nach ihrem bisherigen Abstand einsortieren
+export function fachVon(st) {
+  if (!st) return 0;
+  if (st.fach != null) return st.fach;
+  if (!st.wdh || st.zuletzt === "nochmal" || !st.iv) return 0;
+  const iv = st.iv;
+  return iv <= 2 ? 1 : iv <= 6 ? 2 : iv <= 23 ? 3 : iv <= 364 ? 4 : 5;
+}
+
 export const istAktiv = (st) => st?.s === "aktiv";
 export const istGewusst = (st) => istAktiv(st) && st.zuletzt === "gewusst";
 export const istNeu = (st) => istAktiv(st) && st.wdh === 0;
-export const istFaellig = (st, heute) => istAktiv(st) && st.wdh > 0 && st.faellig <= heute;
+export const istFaellig = (st, heute) => istAktiv(st) && st.wdh > 0 && !!st.faellig && st.faellig <= heute;
+export const istEndgueltig = (st) => istAktiv(st) && fachVon(st) === ENDGUELTIG;
 
-// Zwei Bewertungen: "gewusst" verlängert den Abstand, "nochmal" holt die Karte zurück.
-// planen = false (freies Üben einer nicht fälligen Karte): nur „zuletzt“ merken, Plan bleibt.
+// Zwei Bewertungen: "gewusst" schiebt die Karte ein Fach weiter, "nochmal" zwei Fächer zurück
+// (höchstens einmal am Tag – wer sie kurz darauf wieder nicht weiß, fällt nicht noch tiefer).
+// Nicht gewusste Karten sind sofort wieder dran.
+// planen = false (freies Üben einer nicht fälligen Karte): nur „zuletzt“ merken, Box bleibt.
 export function bewerten(st, urteil, heute, { planen = true } = {}) {
   const n = { ...st, zuletzt: urteil };
   if (!planen) return n;
+  const f = fachVon(st);
   if (urteil === "gewusst") {
-    n.iv = st.wdh === 0 || st.iv === 0 ? 1 : Math.max(st.iv + 1, Math.round(st.iv * st.ease));
-    n.ease = Math.min(3, st.ease + 0.05);
+    n.fach = Math.min(ENDGUELTIG, f + 1);
   } else {
-    n.iv = 0;
-    n.ease = Math.max(1.3, st.ease - 0.2);
-    n.fehler = st.fehler + 1;
+    n.fach = st.zurueck === heute ? f : Math.max(0, f - ZURUECK);
+    n.zurueck = heute;
+    n.fehler = (st.fehler || 0) + 1;
   }
-  n.wdh = st.wdh + 1;
-  n.faellig = plusTage(heute, n.iv);
+  n.iv = urteil === "nochmal" ? 0 : n.fach === ENDGUELTIG ? null : FACH_TAGE[n.fach];
+  n.faellig = n.iv == null ? null : plusTage(heute, n.iv);
+  n.wdh = (st.wdh || 0) + 1;
   return n;
+}
+
+// Wie viele Karten in welchem Fach liegen (Index 0–6)
+export function faecher(karten, staende) {
+  const z = Array(ENDGUELTIG + 1).fill(0);
+  for (const k of karten) {
+    const st = staende[k.id];
+    if (istAktiv(st)) z[fachVon(st)]++;
+  }
+  return z;
 }
 
 /* ---------- Zählen ---------- */
@@ -93,6 +125,21 @@ export function figurPruefen(figur, beherrschteJetzt) {
 
 /* ---------- Lernrunden ---------- */
 
+// Nächster Stapel: Karten, die eben nicht gewusst wurden, kommen zuerst (in ihrer Reihenfolge),
+// dann die übrigen aus der Liste. vorn = Karten-IDs, pool = alle Karten, die in diese Runde gehören dürfen.
+export function nachholenVorn(liste, vorn, pool, staende) {
+  const erlaubt = new Map(pool.map((k) => [k.id, k]));
+  const zuerst = (vorn || []).filter((id) => erlaubt.has(id) && istAktiv(staende[id])).map((id) => erlaubt.get(id));
+  const schon = new Set(zuerst.map((k) => k.id));
+  return [...zuerst, ...liste.filter((k) => !schon.has(k.id))];
+}
+
+// Merkliste nach einer Bewertung: nicht gewusst → hinten anhängen (falls noch nicht drin), gewusst → streichen
+export function nachholenMerken(liste, id, urteil) {
+  const ohne = (liste || []).filter((x) => x !== id);
+  return urteil === "nochmal" ? [...ohne, id] : ohne;
+}
+
 // Täglicher Plan: fällige Karten zuerst (die am längsten überfälligen vorn), dann neue bis zum Tageslimit.
 export function planWarteschlange(karten, staende, heute, { neuProTag = 10, neuHeuteSchon = 0 } = {}) {
   const faellig = karten.filter((k) => istFaellig(staende[k.id], heute))
@@ -120,7 +167,7 @@ export function freieKarten(karten, staende, zufall = Math.random) {
 // alle bis dahin fälligen Wiederholungen plus die neuen Karten, die der Plan an dem Tag zulässt.
 // Grobe Vorschau: Was heute gelernt wird, verschiebt die Zahlen beim nächsten Melden.
 export function faelligVorschau(karten, staende, heute, { neuProTag = 10, neuHeuteSchon = 0 } = {}, tage = 14) {
-  const faellig = karten.map((k) => staende[k.id]).filter((st) => istAktiv(st) && st.wdh > 0).map((st) => st.faellig).sort();
+  const faellig = karten.map((k) => staende[k.id]).filter((st) => istAktiv(st) && st.wdh > 0 && st.faellig).map((st) => st.faellig).sort();
   let neu = karten.filter((k) => istNeu(staende[k.id])).length;
   const ergebnis = {};
   for (let i = 0; i < tage; i++) {
