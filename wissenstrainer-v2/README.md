@@ -69,6 +69,10 @@ Plätze stehen in `app.js` in `KARTEN_PLAETZE` (Prozent der Karte, aus DESIGN.md
 ## Regeln (kurz)
 
 - Lernrunde: 7 Karten (einstellbar). Bewerten: nach links „nochmal“, nach rechts „gewusst“.
+- Lernbox wie ein Karteikasten: gewusst → ein Fach weiter, wieder dran nach 1, 3, 7, 24 Tagen und
+  1 Jahr, danach endgültig gewusst (Fach 6). Nicht gewusst → zwei Fächer zurück (höchstens einmal am
+  Tag) und gleich am Anfang des nächsten 7er-Stapels wieder dran. Zu sehen unter „Mein Fortschritt“
+  und bei jedem Paket. Älterer Lernstand wird nach seinem bisherigen Abstand einsortiert.
 - Bereich auf der Landkarte: Stufe 1 nichts gewusst · 2 teils · 3 alle behaltenen Karten gewusst.
 - Paket fertig (alle Karten gewusst) = ein Buch im Regal.
 - Figur: Jeder Bereich, der einmal vollständig gewusst war und mindestens 20 gewusste Karten hat,

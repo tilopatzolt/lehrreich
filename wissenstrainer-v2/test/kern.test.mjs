@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   tag, plusTage, woche, neuerStand, bewerten, zaehlen, bereichsStufe, paketFertig, bereichBeherrscht,
   figurPruefen, planWarteschlange, schwierigeKarten, freieKarten, faelligVorschau,
+  fachVon, faecher, istFaellig, istEndgueltig, nachholenVorn, nachholenMerken, ENDGUELTIG,
 } from "../kern.js";
 
 const heute = "2026-11-22"; // ein Sonntag
@@ -14,16 +15,47 @@ assert.deepEqual(woche(heute), ["2026-11-16", "2026-11-17", "2026-11-18", "2026-
 assert.equal(woche("2026-11-16")[0], "2026-11-16");
 assert.match(tag(), /^\d{4}-\d{2}-\d{2}$/);
 
-// Bewerten: gewusst verlängert, nochmal holt zurück
+// Lernbox: gewusst → ein Fach weiter (1, 3, 7, 24 Tage, 1 Jahr, dann endgültig)
 let st = bewerten(aktiv(), "gewusst", heute);
-assert.equal(st.iv, 1); assert.equal(st.faellig, "2026-11-23"); assert.equal(st.zuletzt, "gewusst");
-st = bewerten(st, "gewusst", "2026-11-23");
-assert.ok(st.iv >= 2);
-const vorher = st.iv;
-st = bewerten(st, "gewusst", "2026-11-25");
-assert.ok(st.iv > vorher);
-st = bewerten(st, "nochmal", "2026-12-01");
-assert.equal(st.iv, 0); assert.equal(st.faellig, "2026-12-01"); assert.equal(st.fehler, 1); assert.equal(st.zuletzt, "nochmal");
+assert.equal(st.fach, 1); assert.equal(st.faellig, "2026-11-23"); assert.equal(st.zuletzt, "gewusst");
+st = bewerten(st, "gewusst", "2026-11-23"); assert.equal(st.fach, 2); assert.equal(st.faellig, "2026-11-26");
+st = bewerten(st, "gewusst", "2026-11-26"); assert.equal(st.fach, 3); assert.equal(st.faellig, "2026-12-03");
+st = bewerten(st, "gewusst", "2026-12-03"); assert.equal(st.fach, 4); assert.equal(st.faellig, "2026-12-27");
+// nicht gewusst → zwei Fächer zurück und sofort wieder dran
+let falsch = bewerten(st, "nochmal", "2026-12-27");
+assert.equal(falsch.fach, 2); assert.equal(falsch.faellig, "2026-12-27"); assert.equal(falsch.fehler, 1); assert.equal(falsch.zuletzt, "nochmal");
+assert.ok(istFaellig(falsch, "2026-12-27"));
+// am selben Tag nochmal falsch: nicht noch tiefer
+falsch = bewerten(falsch, "nochmal", "2026-12-27"); assert.equal(falsch.fach, 2); assert.equal(falsch.fehler, 2);
+// dann gewusst: ein Fach weiter
+assert.equal(bewerten(falsch, "gewusst", "2026-12-27").fach, 3);
+// am nächsten Tag falsch: wieder zwei zurück; tiefer als Fach 0 geht es nicht
+assert.equal(bewerten(falsch, "nochmal", "2026-12-28").fach, 0);
+assert.equal(bewerten(bewerten(aktiv(), "gewusst", heute), "nochmal", heute).fach, 0);
+// bis ganz nach oben
+st = bewerten(st, "gewusst", "2026-12-27"); assert.equal(st.fach, 5); assert.equal(st.faellig, "2027-12-27");
+st = bewerten(st, "gewusst", "2027-12-27"); assert.equal(st.fach, ENDGUELTIG); assert.equal(st.faellig, null);
+assert.ok(istEndgueltig(st)); assert.ok(!istFaellig(st, "2099-01-01"));
+assert.equal(bewerten(st, "gewusst", "2028-01-01").fach, ENDGUELTIG);
+// alter Lernstand (ohne Fach) wird nach seinem Abstand einsortiert
+assert.equal(fachVon({ ...aktiv(), fach: undefined, wdh: 0 }), 0);
+assert.equal(fachVon({ s: "aktiv", wdh: 3, iv: 1, zuletzt: "gewusst" }), 1);
+assert.equal(fachVon({ s: "aktiv", wdh: 3, iv: 10, zuletzt: "gewusst" }), 3);
+assert.equal(fachVon({ s: "aktiv", wdh: 3, iv: 0, zuletzt: "nochmal" }), 0);
+assert.equal(bewerten({ s: "aktiv", wdh: 3, iv: 10, zuletzt: "gewusst", faellig: heute }, "gewusst", heute).fach, 4);
+assert.deepEqual(faecher([{ id: "a" }, { id: "b" }, { id: "c" }], { a: st, b: aktiv(), c: neuerStand("entwurf") }), [1, 0, 0, 0, 0, 0, 1]);
+
+// Nicht gewusste Karten kommen im nächsten Stapel zuerst, in ihrer Reihenfolge
+let merk = [];
+merk = nachholenMerken(merk, "c", "nochmal");
+merk = nachholenMerken(merk, "a", "nochmal");
+merk = nachholenMerken(merk, "b", "gewusst");
+assert.deepEqual(merk, ["c", "a"]);
+const pool = ["a", "b", "c", "d", "e"].map((id) => ({ id }));
+const alleAktiv = Object.fromEntries(pool.map((k) => [k.id, aktiv()]));
+assert.deepEqual(nachholenVorn([{ id: "d" }, { id: "a" }, { id: "e" }], merk, pool, alleAktiv).map((k) => k.id), ["c", "a", "d", "e"]);
+assert.deepEqual(nachholenVorn([{ id: "d" }], ["x", "c"], pool, alleAktiv).map((k) => k.id), ["c", "d"], "nur Karten aus dieser Runde");
+assert.deepEqual(nachholenMerken(merk, "c", "gewusst"), ["a"]);
 // freies Üben ändert den Plan nicht, merkt aber das Ergebnis
 const frei = bewerten({ ...aktiv(), wdh: 3, iv: 10, faellig: "2026-12-10", zuletzt: "nochmal" }, "gewusst", heute, { planen: false });
 assert.equal(frei.faellig, "2026-12-10"); assert.equal(frei.iv, 10); assert.equal(frei.zuletzt, "gewusst");

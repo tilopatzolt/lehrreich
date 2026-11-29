@@ -263,8 +263,10 @@ svg.ic { width: 24px; height: 24px; flex: none; }
 .kloetze i { flex: 1; height: 14px; border-radius: 4px; background: var(--holz); }
 .kloetze i.ok { background: var(--haupt); box-shadow: var(--schein-klotz); }
 .kloetze i.jetzt { background: var(--lack-gelb); }
+.kloetze i.nein { background: var(--akzent); box-shadow: var(--schein-klotz); }
 [data-theme="nacht"] .kloetze i { background: var(--holz-dunkel); }
 [data-theme="nacht"] .kloetze i.ok { background: var(--haupt); }
+[data-theme="nacht"] .kloetze i.nein { background: var(--akzent); }
 [data-theme="nacht"] .kloetze i.jetzt { background: var(--text); }
 .lernen-kopf .zahl { font-size: 15px; font-weight: 600; min-width: 32px; text-align: right; }
 .lernkarte-platz { flex: 1; display: flex; padding: 16px var(--rand) 0; min-height: 0; }
@@ -312,11 +314,18 @@ svg.ic { width: 24px; height: 24px; flex: none; }
   60% { transform: translateY(-14px) scale(0.98, 1.02); }
   76%, 100% { transform: translateY(0) scale(1, 1); }
 }
-.gabe { position: absolute; left: 44px; top: 96px; width: 32px; height: 32px; opacity: 0; }
-.feier.los .gabe { animation: gabe 600ms 850ms ease-in both; }
-.gabe .bild { width: 32px; height: 32px; }
+.gabe { position: absolute; left: 61px; top: 104px; width: 56px; height: 56px; opacity: 0; }
+.feier.los .gabe { animation: gabe 900ms 850ms ease-in both; }
+.gabe .bild { width: 56px; height: 56px; }
 .gabe .platz { border-radius: 50%; background: var(--lack-gelb); padding: 0; font-size: 0; }
-@keyframes gabe { from { transform: translateY(-90px) rotate(-20deg); opacity: 1; } 80% { transform: translateY(0) rotate(0); opacity: 1; } to { transform: translateY(4px); opacity: 0; } }
+/* Die Gabe fällt von oben, landet auf der Zuckertüte, federt kurz und rutscht hinein */
+@keyframes gabe {
+  0% { transform: translateY(-140px) rotate(-25deg); opacity: 1; }
+  45% { transform: translateY(0) rotate(0); opacity: 1; }
+  58% { transform: translateY(-14px) rotate(6deg); opacity: 1; }
+  72% { transform: translateY(0) rotate(0); opacity: 1; }
+  100% { transform: translateY(22px) scale(0.5); opacity: 0; }
+}
 .feier .feier-ue, .feier .satz { opacity: 0; }
 .feier.los .feier-ue, .feier.los .satz { animation: auftauchen 400ms 1300ms ease-out both; }
 @keyframes auftauchen { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -410,3 +419,15 @@ svg.ic { width: 24px; height: 24px; flex: none; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .feier .feier-ue, .feier .satz { opacity: 1; }
 }
+
+/* Lernbox: sieben Fächer mit der Zahl der Karten */
+.lernbox { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.fach { background: var(--vertieft); border-radius: 8px; padding: 8px 2px 6px; text-align: center; }
+.fach b { display: block; font-size: 17px; font-weight: 700; }
+.fach small { display: block; font-size: 11px; color: var(--text-neben); white-space: nowrap; }
+.fach.leer b { color: var(--text-neben); font-weight: 500; }
+.fach.fertig { background: var(--lack-gelb); color: var(--text); }
+.fach.fertig small { color: var(--text); }
+[data-theme="nacht"] .fach.fertig { background: var(--haupt); color: var(--auf-haupt); }
+[data-theme="nacht"] .fach.fertig small { color: var(--auf-haupt); }
+.lernbox-text { margin-top: 8px; font-size: 14px; }
