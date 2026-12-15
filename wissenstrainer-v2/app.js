@@ -16,7 +16,7 @@ import {
   erinnerungSchluessel, aboSpeichern, aboEntfernen, erinnerungStandMelden,
 } from "./github.js";
 
-const APP_STAND = "29.11.2026";
+const APP_STAND = "15.12.2026";
 
 /* ============================================================
    Hilfen
@@ -72,7 +72,8 @@ export function bildpfad(art, o, m) {
   }
   if (art === "figur") {
     const n = o.stufe;
-    if (o.zustand === "jubel") k.push({ src: `figur-s${n}-jubel.webp`, filter: nacht ? NACHT : "none" });
+    // Jubel nachts kaum abgedunkelt und mit warmem Schein, damit die Figur leuchtet
+    if (o.zustand === "jubel") k.push({ src: `figur-s${n}-jubel.webp`, filter: nacht ? "var(--nacht-jubel)" : "none" });
     else if (nacht) k.push({ src: `figur-s${n}-nacht.webp`, filter: "none" }, { src: `figur-s${n}-tag.webp`, filter: NACHT });
     else k.push({ src: `figur-s${n}-tag.webp`, filter: "none" });
     return { k, platz: { typ: "text", text: "Figur", zusatz: o.klein ? "" : `Stufe ${n}${o.zustand === "jubel" ? " jubelt" : ""}`, rund: o.klein } };
