@@ -48,6 +48,7 @@
   --schein-text: none;
   --schein-bild: none;
   --nacht-filter: none;
+  --nacht-jubel: none;
   --foto-filter: contrast(1.05) saturate(0.92);
 
   /* Maße */
@@ -87,6 +88,7 @@
   --schein-text: 0 0 18px rgba(255, 197, 51, 0.45);
   --schein-bild: drop-shadow(0 0 8px rgba(255, 197, 51, 0.5));
   --nacht-filter: brightness(0.62) saturate(0.85);
+  --nacht-jubel: brightness(1.02) saturate(1.15) drop-shadow(0 0 14px rgba(255, 197, 51, 0.45));
   --foto-filter: contrast(1.05) saturate(0.92) brightness(0.82);
 }
 
