@@ -178,3 +178,58 @@ export function faelligVorschau(karten, staende, heute, { neuProTag = 10, neuHeu
   }
   return ergebnis;
 }
+
+/* ---------- Abgleich zwischen Geräten ---------- */
+
+// Ein Merkzettel löst einen anderen ab, wenn er später geändert wurde (t = Zeitpunkt in ms).
+// Ohne Zeitpunkt (älterer Lernstand) zählt, wo öfter gelernt wurde, dann gesichtet vor ungesichtet.
+const RANG = { entwurf: 0, verworfen: 1, aktiv: 1 };
+export function spaeter(a, b) {
+  if (!a) return !!b;
+  if (!b) return false;
+  const ta = a.t || 0, tb = b.t || 0;
+  if (ta !== tb) return tb > ta;
+  if ((a.wdh || 0) !== (b.wdh || 0)) return (b.wdh || 0) > (a.wdh || 0);
+  return (RANG[b.s] || 0) > (RANG[a.s] || 0);
+}
+
+// „Im Lernplan“ je Paket: früher true, jetzt { aus, t }
+export const pausiertWert = (v) => (v === true ? { aus: true, t: 0 } : v || null);
+
+// Lernstand dieses Geräts mit dem in GitHub gespeicherten zusammenführen.
+// Karten und eigene Änderungen: jeweils der spätere Stand. Tageslog: je Tag der größere Wert.
+// Figur und Zuckertüte: das Erreichte bleibt. Merkliste „nicht gewusst“: vom zuletzt benutzten Gerät.
+export function standZusammenfuehren(lokal, fern) {
+  if (!fern) return lokal;
+  const z = { ...lokal };
+  z.karten = { ...(lokal.karten || {}) };
+  for (const [id, st] of Object.entries(fern.karten || {})) if (spaeter(z.karten[id], st)) z.karten[id] = st;
+  z.log = { ...(fern.log || {}) };
+  for (const [t, l] of Object.entries(lokal.log || {})) {
+    const f = z.log[t] || {};
+    z.log[t] = { gelernt: Math.max(l.gelernt || 0, f.gelernt || 0), neu: Math.max(l.neu || 0, f.neu || 0) };
+  }
+  const fa = lokal.figur || {}, fb = fern.figur || {};
+  z.figur = { stufe: Math.max(fa.stufe || 1, fb.stufe || 1), bereiche: [...new Set([...(fa.bereiche || []), ...(fb.bereiche || [])])] };
+  z.zuckertuete = Math.max(lokal.zuckertuete || 0, fern.zuckertuete || 0);
+  z.aenderungen = { ...(lokal.aenderungen || {}) };
+  for (const [id, a] of Object.entries(fern.aenderungen || {})) {
+    if (!z.aenderungen[id] || (a.t || 0) > (z.aenderungen[id].t || 0)) z.aenderungen[id] = a;
+  }
+  z.pausiert = {};
+  for (const id of new Set([...Object.keys(lokal.pausiert || {}), ...Object.keys(fern.pausiert || {})])) {
+    const a = pausiertWert(lokal.pausiert?.[id]), b = pausiertWert(fern.pausiert?.[id]);
+    z.pausiert[id] = !a ? b : !b ? a : (b.t || 0) > (a.t || 0) ? b : a;
+  }
+  const fernNeuer = (fern.geaendert || 0) > (lokal.geaendert || 0);
+  z.nachholen = (fernNeuer ? fern.nachholen : lokal.nachholen) || [];
+  z.geaendert = Math.max(lokal.geaendert || 0, fern.geaendert || 0);
+  return z;
+}
+
+// Vergleichbarer Text (Schlüssel sortiert), um zu sehen, ob sich etwas geändert hat
+export function stabil(x) {
+  if (Array.isArray(x)) return `[${x.map(stabil).join(",")}]`;
+  if (x && typeof x === "object") return `{${Object.keys(x).sort().filter((k) => x[k] !== undefined).map((k) => `${JSON.stringify(k)}:${stabil(x[k])}`).join(",")}}`;
+  return JSON.stringify(x ?? null);
+}

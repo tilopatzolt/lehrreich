@@ -2,7 +2,7 @@
 // Die erste Version (wt.v1 …) wird nie verändert; gelesen wird sie nur einmal, wenn Tilo seinen
 // Lernstand beim ersten Verbinden übernehmen möchte (github.js).
 import {
-  tag, plusTage, woche, neuerStand, zaehlen, bereichsStufe, paketFertig, bereichBeherrscht, figurPruefen,
+  tag, plusTage, woche, neuerStand, zaehlen, bereichsStufe, paketFertig, bereichBeherrscht, figurPruefen, pausiertWert,
 } from "./kern.js";
 
 const K = { inhalt: "wt2.inhalt", stand: "wt2.stand", einstellungen: "wt2.einstellungen" };
@@ -54,8 +54,16 @@ export function inhaltSetzen(inhalt) {
   speichern();
 }
 
+// Zeitpunkt der letzten Änderung merken – daran erkennt der Abgleich, welches Gerät neuer ist
+export function geaendert(id) {
+  const jetzt = Date.now();
+  if (id && db.stand.karten[id]) db.stand.karten[id] = { ...db.stand.karten[id], t: jetzt };
+  db.stand.geaendert = jetzt;
+}
+
 export function karteAendern(k, frage, antwort) {
-  db.stand.aenderungen[k.id] = { frage, antwort };
+  db.stand.aenderungen[k.id] = { frage, antwort, t: Date.now() };
+  db.stand.geaendert = Date.now();
   Object.assign(k, { frage, antwort });
   speichern();
 }
@@ -118,10 +126,10 @@ export const kartenVonBereich = (bid) => {
   const ids = new Set(paketeVon(bid).map((p) => p.id));
   return db.inhalt.karten.filter((k) => ids.has(k.paket));
 };
-export const imPlan = (pid) => !db.stand.pausiert?.[pid];
+export const imPlan = (pid) => !pausiertWert(db.stand.pausiert?.[pid])?.aus;
 export function pausieren(pid, aus) {
-  if (aus) db.stand.pausiert[pid] = true;
-  else delete db.stand.pausiert[pid];
+  db.stand.pausiert[pid] = { aus, t: Date.now() };
+  db.stand.geaendert = Date.now();
   speichern();
 }
 export const planKarten = () => db.inhalt.karten.filter((k) => imPlan(k.paket));
