@@ -4,6 +4,7 @@ import {
   tag, plusTage, woche, neuerStand, bewerten, zaehlen, bereichsStufe, paketFertig, bereichBeherrscht,
   figurPruefen, planWarteschlange, schwierigeKarten, freieKarten, faelligVorschau,
   fachVon, faecher, istFaellig, istEndgueltig, nachholenVorn, nachholenMerken, ENDGUELTIG,
+  standZusammenfuehren, stabil, spaeter,
 } from "../kern.js";
 
 const heute = "2026-11-22"; // ein Sonntag
@@ -112,3 +113,40 @@ assert.equal(vs["2026-11-30"], 3, "p2 kommt dazu");
 assert.equal(faelligVorschau(ks, sts, heute, { neuProTag: 1, neuHeuteSchon: 1 }, 2)["2026-11-22"], 2, "heute schon neue gelernt");
 
 console.log("Kern-Logik: alle Prüfungen bestanden");
+
+// Abgleich zwischen Geräten: je Karte der spätere Stand
+{
+  const handy = {
+    karten: { a: { s: "aktiv", wdh: 3, fach: 3, t: 200 }, b: { s: "aktiv", wdh: 1, fach: 1, t: 100 }, c: { s: "entwurf", wdh: 0 } },
+    log: { "2026-12-14": { gelernt: 7, neu: 2 } }, figur: { stufe: 2, bereiche: ["recht"] }, zuckertuete: 5,
+    aenderungen: { a: { frage: "alt", t: 10 } }, pausiert: { p1: true }, nachholen: ["a"], geaendert: 200,
+  };
+  const rechner = {
+    karten: { a: { s: "aktiv", wdh: 2, fach: 2, t: 150 }, b: { s: "aktiv", wdh: 2, fach: 0, t: 300 }, c: { s: "aktiv", wdh: 0, t: 0 }, d: { s: "aktiv", wdh: 1, t: 50 } },
+    log: { "2026-12-14": { gelernt: 14, neu: 1 }, "2026-12-15": { gelernt: 7, neu: 0 } }, figur: { stufe: 3, bereiche: ["schule"] }, zuckertuete: 3,
+    aenderungen: { a: { frage: "neu", t: 20 } }, pausiert: { p1: { aus: false, t: 99 } }, nachholen: ["b"], geaendert: 300,
+  };
+  const z = standZusammenfuehren(handy, rechner);
+  assert.equal(z.karten.a.fach, 3, "Handy neuer");
+  assert.equal(z.karten.b.fach, 0, "Rechner neuer");
+  assert.equal(z.karten.c.s, "aktiv", "ohne Zeitpunkt: gesichtet vor ungesichtet");
+  assert.ok(z.karten.d, "Karte nur auf dem Rechner kommt dazu");
+  assert.deepEqual(z.log["2026-12-14"], { gelernt: 14, neu: 2 });
+  assert.equal(z.log["2026-12-15"].gelernt, 7);
+  assert.equal(z.figur.stufe, 3); assert.deepEqual(z.figur.bereiche.sort(), ["recht", "schule"]);
+  assert.equal(z.zuckertuete, 5);
+  assert.equal(z.aenderungen.a.frage, "neu");
+  assert.equal(z.pausiert.p1.aus, false, "später wieder in den Plan genommen");
+  assert.deepEqual(z.nachholen, ["b"], "Merkliste vom zuletzt benutzten Gerät");
+  // in beide Richtungen dasselbe Ergebnis bei den Karten, und zweimal zusammenführen ändert nichts mehr
+  assert.equal(stabil(standZusammenfuehren(rechner, handy).karten), stabil(z.karten));
+  assert.equal(stabil(standZusammenfuehren(z, rechner)), stabil(z));
+  assert.equal(standZusammenfuehren(handy, null), handy, "noch nichts gespeichert");
+  // ohne Zeitpunkt: öfter gelernt gewinnt
+  assert.ok(spaeter({ s: "aktiv", wdh: 1 }, { s: "aktiv", wdh: 4 }));
+  assert.ok(!spaeter({ s: "aktiv", wdh: 4 }, { s: "aktiv", wdh: 1 }));
+  assert.equal(stabil({ b: 1, a: [1, { d: 2, c: 3 }] }), stabil({ a: [1, { c: 3, d: 2 }], b: 1 }));
+}
+
+console.log("Abgleich: alle Prüfungen bestanden");
+

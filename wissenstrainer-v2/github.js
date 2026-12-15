@@ -315,6 +315,40 @@ export async function erinnerungStandMelden(faellig) {
     textBase64(JSON.stringify({ aktualisiert: new Date().toISOString(), faellig }, null, 1) + "\n"), "Wissenstrainer v2: fällige Karten");
 }
 
+/* ---------- Lernstand zwischen Geräten abgleichen (lernstand/v2.json im privaten Repo) ---------- */
+
+const LERNSTAND = "lernstand/v2.json";
+
+function base64Text(b64) {
+  const bin = atob(b64.replace(/\s/g, ""));
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+}
+
+// → { stand, sha } oder null, wenn es noch keinen gespeicherten Lernstand gibt
+export async function lernstandHolen() {
+  const res = await gh(verbindung.privatRepo, `contents/${kodiert(LERNSTAND)}${ref()}`, { cache: "no-store" });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const d = await res.json();
+  const text = d.content ? base64Text(d.content) : JSON.stringify(await roh(verbindung.privatRepo, LERNSTAND));
+  return { stand: JSON.parse(text).stand, sha: d.sha };
+}
+
+// Schreibt den Lernstand; sha = Stand, auf dem die Änderung beruht. Hat ein anderes Gerät inzwischen
+// gespeichert, meldet der Fehler „konflikt“, damit neu zusammengeführt werden kann.
+export async function lernstandSchreiben(stand, sha, geraet) {
+  const inhalt = JSON.stringify({ app: "wissenstrainer-v2", aktualisiert: new Date().toISOString(), geraet, stand }) + "\n";
+  const res = await gh(verbindung.privatRepo, `contents/${kodiert(LERNSTAND)}`, {
+    method: "PUT",
+    body: JSON.stringify({ message: `Wissenstrainer v2: Lernstand (${geraet})`, content: textBase64(inhalt), branch: verbindung.branch, ...(sha ? { sha } : {}) }),
+  });
+  if (res.status === 409 || res.status === 422) throw Object.assign(new Error("Ein anderes Gerät hat gerade gespeichert"), { konflikt: true });
+  if (!res.ok) {
+    const f = await res.json().catch(() => ({}));
+    throw new Error(f.message || `HTTP ${res.status}`);
+  }
+}
+
 /* ---------- Lernstand aus der ersten Version ---------- */
 
 // Nur lesen: die erste Version und ihr Speicher bleiben unverändert.

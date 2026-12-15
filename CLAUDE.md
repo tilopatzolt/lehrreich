@@ -65,5 +65,8 @@ Anleitung: `wissenstrainer-v2/README.md`.
   (Vorlage in `privat-vorlage/`), Dateien in `erinnerung/` (vapid.json bleibt privat,
   schluessel-oeffentlich.json, abos.json, stand.json); in der App `zeigeErinnerung()` und der
   `push`-Handler in `sw.js`.
+- Lernbox (Fach 0–6) und Abgleich zwischen Geräten in `kern.js` (`bewerten`, `standZusammenfuehren`);
+  Lernstand liegt zusätzlich in `lernstand/v2.json` im privaten Repo, je Karte gewinnt der spätere
+  Zeitpunkt `t` (gesetzt über `geaendert()` in `daten.js` – bei jeder neuen Änderungsstelle mitsetzen).
 - Bei Änderungen `APP_STAND` in `app.js` und `VERSION` in `sw.js` erhöhen.
 - Logik-Tests: `node wissenstrainer-v2/test/kern.test.mjs` und `test/github.test.mjs`.

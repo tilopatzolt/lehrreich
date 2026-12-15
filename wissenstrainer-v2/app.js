@@ -2,21 +2,21 @@
 import {
   tag, woche, istNeu, istFaellig, bewerten, paketFertig,
   planWarteschlange, schwierigeKarten, freieKarten, faelligVorschau, MAX_STUFE,
-  fachVon, faecher, nachholenVorn, nachholenMerken, ENDGUELTIG, FACH_TAGE,
+  fachVon, faecher, nachholenVorn, nachholenMerken, ENDGUELTIG, FACH_TAGE, standZusammenfuehren, stabil,
 } from "./kern.js";
 import {
   db, laden, speichern, beispielLaden, allesZuruecksetzen, bereich, paket, karte, stand,
   paketeVon, kartenVonPaket, kartenVonBereich, planKarten, zahlenPaket, zahlenBereich, stufeBereich,
-  fertigePakete, heuteLog, figurAktualisieren, neuerBereich, inhaltSetzen, karteAendern, pausieren, standNeu, imPlan,
+  fertigePakete, heuteLog, figurAktualisieren, neuerBereich, inhaltSetzen, karteAendern, pausieren, standNeu, imPlan, geaendert,
 } from "./daten.js";
 import {
   verbunden, verbindung, verbindungSpeichern, trennen, pruefen, inhaltLaden, hochladen, ersteVersion,
   lernstandUebernehmen, bereicheStand, bereicheSpeichern, bereichAnlegen, paketId, SAMMELBEREICH, paketZuordnen,
   paketBildSpeichern, paketTeilen, paketNichtTeilen, paketLink,
-  erinnerungSchluessel, aboSpeichern, aboEntfernen, erinnerungStandMelden,
+  erinnerungSchluessel, aboSpeichern, aboEntfernen, erinnerungStandMelden, lernstandHolen, lernstandSchreiben,
 } from "./github.js";
 
-const APP_STAND = "15.12.2026";
+const APP_STAND = "15.12.2026b";
 
 /* ============================================================
    Hilfen
@@ -818,6 +818,7 @@ function werten(k, urteil) {
   const war = { neu: istNeu(st), faellig: istFaellig(st, heute()) };
   db.stand.karten[k.id] = bewerten(st, urteil, heute(), { planen: war.neu || war.faellig });
   db.stand.nachholen = nachholenMerken(db.stand.nachholen, k.id, urteil);
+  geaendert(k.id);
   const log = (db.stand.log[heute()] ||= { gelernt: 0, neu: 0 });
   log.gelernt++;
   if (war.neu) log.neu++;
@@ -831,6 +832,7 @@ function werten(k, urteil) {
     runde.fertig = true;
     zahlAmSymbol(plan().length);
     erinnerungMelden();
+    abgleichen();
     db.stand.zuckertuete = (db.stand.zuckertuete || 0) + 1;
     speichern();
     location.replace("#/geschafft");
@@ -1071,11 +1073,11 @@ function zeigeSichten(v) {
 
 function sichten(karten, s) {
   const vorher = karten.map((k) => [k.id, { ...stand(k.id) }]);
-  for (const k of karten) db.stand.karten[k.id].s = s;
+  for (const k of karten) { db.stand.karten[k.id].s = s; geaendert(k.id); }
   speichern();
   zeichnen();
   const text = karten.length > 1 ? `${karten.length} Karten behalten` : s === "aktiv" ? "Behalten" : "Verworfen";
-  melden(text, { text: "Rückgängig", tun: () => { for (const [id, st] of vorher) db.stand.karten[id] = st; speichern(); zeichnen(); } });
+  melden(text, { text: "Rückgängig", tun: () => { for (const [id, st] of vorher) { db.stand.karten[id] = st; geaendert(id); } speichern(); zeichnen(); } });
 }
 
 /* ---------- 6 · Hinzufügen ---------- */
@@ -1331,7 +1333,12 @@ function zeigeSichern(v) {
   v.innerHTML = `
     ${kopf("Lernstand sichern")}
     <div class="seite">
-      <p class="neben" style="margin-bottom:16px">Dein Lernstand liegt nur auf diesem Gerät. Mit einer Sicherung kannst du ihn auf ein anderes Gerät mitnehmen. Einspielen nimmt auch eine Sicherung der ersten Version an.</p>
+      ${verbunden() && !db.inhalt.beispiel ? `<h2 class="zw">Abgleich zwischen Geräten</h2>
+      <p class="neben" style="margin:8px 0 12px">Dein Lernstand wird in deinem privaten Repo gespeichert und auf allen verbundenen Geräten zusammengeführt: beim Öffnen, nach jeder Runde und beim Verlassen der App.</p>
+      <div class="zeilen"><div class="zeile"><span>Zuletzt abgeglichen</span><span class="rechts" data-abgleich-zeit>${esc(abgleichText())}</span></div></div>
+      <button class="knopf zweit" style="margin-top:12px" data-abgleichen>Jetzt abgleichen</button>
+      <h2 class="zw abschnitt">Sicherung als Datei</h2>` : ""}
+      <p class="neben" style="margin-bottom:16px">${verbunden() ? "" : "Dein Lernstand liegt nur auf diesem Gerät. "}Mit einer Sicherung kannst du ihn als Datei aufheben oder auf ein anderes Gerät mitnehmen. Einspielen nimmt auch eine Sicherung der ersten Version an.</p>
       <div class="zeilen" style="gap:12px">
         <button class="knopf zweit" data-raus>Lernstand herunterladen</button>
         <button class="knopf zweit" data-rein>Lernstand einspielen</button>
@@ -1347,6 +1354,12 @@ function zeigeSichern(v) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
+  $("[data-abgleichen]", v)?.addEventListener("click", async (e) => {
+    e.currentTarget.disabled = true;
+    melden("Gleiche ab …");
+    await abgleichen({ laut: true });
+    zeichnen();
+  });
   $("[data-rein]", v).onclick = () => $("#sicherung", v).click();
   $("#sicherung", v).onchange = async (e) => {
     try {
@@ -1357,12 +1370,15 @@ function zeigeSichern(v) {
         standNeu(lernstandUebernehmen(d));
         runde = null;
         inhaltSetzen(db.inhalt);
+        alleNeuStempeln();
+        abgleichen();
         melden("Lernstand aus der ersten Version übernommen");
         zeichnen();
         return;
       }
       if (d.app !== "wissenstrainer-v2" || !d.inhalt || !d.stand) throw new Error();
       Object.assign(db, { inhalt: d.inhalt, stand: d.stand, einst: { ...db.einst, ...d.einst } });
+      if (verbunden() && !db.inhalt.beispiel) { alleNeuStempeln(); abgleichen(); }
       speichern();
       melden("Lernstand eingespielt");
       modusAnwenden();
@@ -1552,14 +1568,76 @@ async function einrichten(uebernommen, ohneAltdaten = false) {
     standNeu(uebernommen);
     runde = null;
     inhaltSetzen(inhalt);
+    await abgleichen();
     const n = mehrzahl(inhalt.pakete.filter((p) => !p.basis || kartenVonPaket(p.id).length).length, "Paket", "Pakete");
-    melden(ohneAltdaten ? `${n} geladen. Lernstand der ersten Version: unter „Mehr → Lernstand sichern“ einspielen.` : `Verbunden: ${n} geladen`);
+    const mitgebracht = Object.values(db.stand.karten).some((st) => st.wdh > 0);
+    melden(mitgebracht ? `Verbunden: ${n} geladen, Lernstand übernommen`
+      : ohneAltdaten ? `${n} geladen. Lernstand der ersten Version: unter „Mehr → Lernstand sichern“ einspielen.` : `Verbunden: ${n} geladen`);
     location.hash = "#/welt";
     zeichnen();
   } catch (err) {
     melden(`Laden fehlgeschlagen: ${err.message}`);
     zeichnen();
   }
+}
+
+/* ---------- Lernstand zwischen Geräten abgleichen ---------- */
+
+let abgleichLaeuft = null;
+const geraetName = () => (istIphone() ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : "Rechner");
+const abgleichNoetig = () => verbunden() && !db.inhalt.beispiel && stabil(db.stand) !== abgleichen.zuletzt;
+
+function abgleichText() {
+  const a = db.einst.abgleich;
+  if (a?.fehler) return "fehlgeschlagen";
+  if (!a?.zeit) return "noch nie";
+  const d = new Date(a.zeit);
+  const uhr = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  return tag(d) === heute() ? `heute, ${uhr} Uhr` : `${d.toLocaleDateString("de-DE")}, ${uhr} Uhr`;
+}
+
+// Gespeicherten Lernstand holen, mit diesem Gerät zusammenführen und das Ergebnis zurückschreiben
+function abgleichen(o = {}) {
+  if (!verbunden() || db.inhalt.beispiel) return Promise.resolve();
+  if (abgleichLaeuft) return abgleichLaeuft;
+  abgleichLaeuft = (async () => {
+    try {
+      for (let versuch = 0; ; versuch++) {
+        const fern = await lernstandHolen();
+        const vorher = stabil(db.stand);
+        db.stand = standZusammenfuehren(db.stand, fern?.stand);
+        inhaltSetzen(db.inhalt); // Karten ergänzen, eigene Änderungen anwenden, Figur prüfen, speichern
+        const jetzt = stabil(db.stand);
+        if (jetzt !== vorher && route().name !== "lernen" && route().name !== "geschafft") zeichnen();
+        if (fern && jetzt === stabil(fern.stand)) { abgleichen.zuletzt = jetzt; break; }
+        try {
+          await lernstandSchreiben(db.stand, fern?.sha, geraetName());
+          abgleichen.zuletzt = jetzt;
+          break;
+        } catch (err) {
+          if (!err.konflikt || versuch >= 2) throw err;
+        }
+      }
+      db.einst.abgleich = { zeit: Date.now() };
+      speichern();
+      if (o.laut) melden("Lernstand abgeglichen");
+    } catch (err) {
+      db.einst.abgleich = { ...(db.einst.abgleich || {}), fehler: err.message };
+      speichern();
+      if (o.laut) melden(`Abgleich fehlgeschlagen: ${err.message}`);
+    } finally {
+      abgleichLaeuft = null;
+    }
+  })();
+  return abgleichLaeuft;
+}
+
+// Eine eingespielte Sicherung ist ab jetzt der neueste Stand
+function alleNeuStempeln() {
+  const jetzt = Date.now();
+  for (const id of Object.keys(db.stand.karten)) db.stand.karten[id] = { ...db.stand.karten[id], t: jetzt };
+  db.stand.geaendert = jetzt;
+  speichern();
 }
 
 // Karten neu von GitHub holen (beim Start leise, über „Neue Karten abrufen“ mit Meldung)
@@ -1589,7 +1667,16 @@ function nichtGefunden(v, was) {
 await laden();
 modusAnwenden();
 zeichnen();
-if (verbunden() && !db.inhalt.beispiel) abrufen(false);
+if (verbunden() && !db.inhalt.beispiel) abrufen(false).then(() => abgleichen());
+
+// Beim Verlassen der App speichern, beim Zurückkommen holen, was andere Geräte gelernt haben
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    if (abgleichNoetig()) abgleichen();
+  } else if (Date.now() - (db.einst.abgleich?.zeit || 0) > 60 * 1000) {
+    abgleichen();
+  }
+});
 
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});

@@ -73,6 +73,10 @@ Plätze stehen in `app.js` in `KARTEN_PLAETZE` (Prozent der Karte, aus DESIGN.md
   1 Jahr, danach endgültig gewusst (Fach 6). Nicht gewusst → zwei Fächer zurück (höchstens einmal am
   Tag) und gleich am Anfang des nächsten 7er-Stapels wieder dran. Zu sehen unter „Mein Fortschritt“
   und bei jedem Paket. Älterer Lernstand wird nach seinem bisherigen Abstand einsortiert.
+- Abgleich zwischen Geräten (Handy, Rechner): Der Lernstand liegt zusätzlich in
+  `lernstand/v2.json` im privaten Repo. Die App holt ihn beim Öffnen und schreibt ihn nach jeder
+  Runde und beim Verlassen zurück; je Karte gilt der später geänderte Stand. Am neuen Gerät nur
+  unter „Mehr → Verbindung“ verbinden. Anzeige und „Jetzt abgleichen“ unter „Mehr → Lernstand sichern“.
 - Bereich auf der Landkarte: Stufe 1 nichts gewusst · 2 teils · 3 alle behaltenen Karten gewusst.
 - Paket fertig (alle Karten gewusst) = ein Buch im Regal.
 - Figur: Jeder Bereich, der einmal vollständig gewusst war und mindestens 20 gewusste Karten hat,
