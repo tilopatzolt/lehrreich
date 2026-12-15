@@ -4,7 +4,7 @@ import {
   tag, plusTage, woche, neuerStand, bewerten, zaehlen, bereichsStufe, paketFertig, bereichBeherrscht,
   figurPruefen, planWarteschlange, schwierigeKarten, freieKarten, faelligVorschau,
   fachVon, faecher, istFaellig, istEndgueltig, nachholenVorn, nachholenMerken, ENDGUELTIG,
-  standZusammenfuehren, stabil, spaeter,
+  standZusammenfuehren, stabil, spaeter, sonnenzeiten, istNacht,
 } from "../kern.js";
 
 const heute = "2026-11-22"; // ein Sonntag
@@ -150,3 +150,15 @@ console.log("Kern-Logik: alle Prüfungen bestanden");
 
 console.log("Abgleich: alle Prüfungen bestanden");
 
+// Tag und Nacht nach der Sonne in Berlin (bekannte Zeiten, auf wenige Minuten genau)
+{
+  const nah = (d, stunde, minute) => Math.abs(d.getUTCHours() * 60 + d.getUTCMinutes() - (stunde * 60 + minute)) <= 4;
+  const winter = sonnenzeiten(new Date(Date.UTC(2026, 11, 15, 11)));
+  assert.ok(nah(winter.auf, 7, 11) && nah(winter.unter, 14, 53), "15.12.: 8:11 und 15:53 Uhr (MEZ)");
+  const sommer = sonnenzeiten(new Date(Date.UTC(2026, 5, 21, 10)));
+  assert.ok(nah(sommer.auf, 2, 43) && nah(sommer.unter, 19, 33), "21.6.: 4:43 und 21:33 Uhr (MESZ)");
+  assert.ok(!istNacht(new Date(Date.UTC(2026, 11, 15, 12))), "mittags Tag");
+  assert.ok(istNacht(new Date(Date.UTC(2026, 11, 15, 16))), "17 Uhr im Dezember: Nacht");
+  assert.ok(!istNacht(new Date(Date.UTC(2026, 5, 21, 18))), "20 Uhr im Juni: noch Tag");
+  console.log("Sonne: alle Prüfungen bestanden");
+}

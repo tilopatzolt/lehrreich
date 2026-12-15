@@ -3,6 +3,7 @@ import {
   tag, woche, istNeu, istFaellig, bewerten, paketFertig,
   planWarteschlange, schwierigeKarten, freieKarten, faelligVorschau, MAX_STUFE,
   fachVon, faecher, nachholenVorn, nachholenMerken, ENDGUELTIG, FACH_TAGE, standZusammenfuehren, stabil,
+  istNacht, sonnenzeiten,
 } from "./kern.js";
 import {
   db, laden, speichern, beispielLaden, allesZuruecksetzen, bereich, paket, karte, stand,
@@ -16,7 +17,7 @@ import {
   erinnerungSchluessel, aboSpeichern, aboEntfernen, erinnerungStandMelden, lernstandHolen, lernstandSchreiben,
 } from "./github.js";
 
-const APP_STAND = "15.12.2026b";
+const APP_STAND = "16.12.2026";
 
 /* ============================================================
    Hilfen
@@ -149,15 +150,18 @@ function nachweis(foto) {
    Modus Tag/Nacht
    ============================================================ */
 
-const dunkel = matchMedia("(prefers-color-scheme: dark)");
+// „Automatisch“: Tag ab Sonnenaufgang, Nacht ab Sonnenuntergang (Berlin)
 function modusAnwenden() {
-  const m = db.einst.modus === "auto" ? (dunkel.matches ? "nacht" : "tag") : db.einst.modus;
+  const m = db.einst.modus === "auto" ? (istNacht() ? "nacht" : "tag") : db.einst.modus;
   const wechsel = document.documentElement.dataset.theme !== m;
   document.documentElement.dataset.theme = m;
   $('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue("--grund").trim();
-  if (wechsel) zeichnen();
+  // während einer Lernrunde nicht neu zeichnen (die Karte bliebe sonst nicht stehen); die Farben wechseln trotzdem
+  if (wechsel && route().name !== "lernen") zeichnen();
 }
-dunkel.addEventListener("change", () => db.einst.modus === "auto" && modusAnwenden());
+// jede Minute nachsehen, ob die Sonne auf- oder untergegangen ist, und beim Zurückkommen in die App
+setInterval(() => db.einst.modus === "auto" && modusAnwenden(), 60 * 1000);
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && db.einst.modus === "auto" && modusAnwenden());
 
 /* ============================================================
    Blatt von unten, Kurzmeldung
@@ -1310,7 +1314,11 @@ function zeigeEinstellungen(v) {
       <div class="wahl" data-gruppe="modus">
         ${[["tag", "Tag"], ["nacht", "Nacht"], ["auto", "Automatisch"]].map(([w, n]) => `<button type="button" data-modus="${w}" class="${e.modus === w ? "an" : ""}">${n}</button>`).join("")}
       </div>
-      <p class="neben" style="margin-top:8px">Automatisch folgt der Einstellung deines Geräts.</p>
+      <p class="neben" style="margin-top:8px">${(() => {
+        const { auf, unter } = sonnenzeiten();
+        const uhr = (x) => x.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+        return `Automatisch: Tag ab Sonnenaufgang, Nacht ab Sonnenuntergang. Heute in Berlin ${uhr(auf)} und ${uhr(unter)} Uhr.`;
+      })()}</p>
       <p class="neben" style="margin-top:32px">Stand der App: ${APP_STAND}</p>
     </div>`;
   $$("[data-key]", v).forEach((b) => b.onclick = () => {
