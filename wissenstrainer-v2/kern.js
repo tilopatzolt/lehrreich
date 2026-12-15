@@ -233,3 +233,27 @@ export function stabil(x) {
   if (x && typeof x === "object") return `{${Object.keys(x).sort().filter((k) => x[k] !== undefined).map((k) => `${JSON.stringify(k)}:${stabil(x[k])}`).join(",")}}`;
   return JSON.stringify(x ?? null);
 }
+
+/* ---------- Tag und Nacht nach dem Stand der Sonne ---------- */
+
+// Sonnenaufgang und -untergang (Näherung der NOAA, auf wenige Minuten genau), Standard: Berlin.
+// Die gleiche Rechnung steht verkürzt in index.html, damit beim Start nichts aufblitzt.
+export const BERLIN = { breite: 52.52, laenge: 13.405 };
+export function sonnenzeiten(jetzt = new Date(), { breite, laenge } = BERLIN) {
+  const r = Math.PI / 180;
+  const y = jetzt.getFullYear(), m = jetzt.getMonth(), d = jetzt.getDate();
+  const n = (Date.UTC(y, m, d) - Date.UTC(y, 0, 1)) / 864e5;
+  const g = (2 * Math.PI / 365) * (n + 0.5);
+  const zeitgl = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+  const dekl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+  const w = Math.acos(Math.cos(90.833 * r) / (Math.cos(breite * r) * Math.cos(dekl)) - Math.tan(breite * r) * Math.tan(dekl)) / r;
+  const mitternacht = Date.UTC(y, m, d);
+  return {
+    auf: new Date(mitternacht + (720 - 4 * (laenge + w) - zeitgl) * 6e4),
+    unter: new Date(mitternacht + (720 - 4 * (laenge - w) - zeitgl) * 6e4),
+  };
+}
+export function istNacht(jetzt = new Date()) {
+  const { auf, unter } = sonnenzeiten(jetzt);
+  return jetzt < auf || jetzt >= unter;
+}

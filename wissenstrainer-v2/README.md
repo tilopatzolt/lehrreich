@@ -52,6 +52,8 @@ Plätze stehen in `app.js` in `KARTEN_PLAETZE` (Prozent der Karte, aus DESIGN.md
 
 - Bildschirme: Welt, Bereiche, Bereich, Paket, Lernen, Runde geschafft, Mein Fortschritt, Üben,
   Mehr, Sichten, Hinzufügen; Tag und Nacht.
+- Darstellung „Automatisch“ (Mehr → Einstellungen): Tag ab Sonnenaufgang, Nacht ab Sonnenuntergang in
+  Berlin; die App rechnet die Zeiten selbst aus und wechselt auch, während sie offen ist.
 - Aufbau Bereich → Paket → Karten. Pakete bleiben, wie sie sind; nur das Basispaket eines Bereichs
   wächst.
 - Ohne Verbindung: Beispieldaten mit drei Bereichen (Schule, Senatsverwaltung, Recht).

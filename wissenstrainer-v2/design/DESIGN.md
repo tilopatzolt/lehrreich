@@ -105,7 +105,7 @@ Regeln:
 ### Umschalten
 
 - `data-theme` am `<html>`-Element: `tag` oder `nacht`.
-- Die vorhandene Einstellung hell / dunkel / automatisch bleibt. „Automatisch“ folgt vorerst dem Gerät (`prefers-color-scheme`).
+- Die vorhandene Einstellung hell / dunkel / automatisch bleibt. „Automatisch“ folgt der Sonne in Berlin: Tag ab Sonnenaufgang, Nacht ab Sonnenuntergang (Tilo, 16.12.2026; vorher dem Gerät).
 
 ## 3. Schrift
 
@@ -393,7 +393,6 @@ Fehlende Dateien erkennt die App über `onerror` am Bild. **Die App muss auch ga
 - Sammelbereich „Bildungsreise“: Verhalten beim Antippen (Vorschlag in 7.1: Blatt mit Liste der Bereiche ohne Bauplatz).
 - Ob die Figur zusätzlich auf der Landkarte steht oder wie bisher nur im Kopf.
 - Wohin Einordnung, Debatten-Tipp und „Im Original“ wandern, die die alte Rückseite gezeigt hat. Die neue Karte zeigt nur Antwort und Quelle.
-- Ob „Automatisch“ dem Gerät folgt oder der Uhrzeit.
 - Die Sätze auf „Runde geschafft“ je Bereich und Stufe.
 - Wie „aktuell wieder alles gewusst“ markiert wird.
 - Auswahl von Geschlecht und Hautfarbe der Figur: vorerst gestrichen (eine Figur, Holzkopf), kann später kommen.
