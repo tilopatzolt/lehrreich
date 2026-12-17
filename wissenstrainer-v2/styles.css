@@ -433,3 +433,14 @@ svg.ic { width: 24px; height: 24px; flex: none; }
 [data-theme="nacht"] .fach.fertig { background: var(--haupt); color: var(--auf-haupt); }
 [data-theme="nacht"] .fach.fertig small { color: var(--auf-haupt); }
 .lernbox-text { margin-top: 8px; font-size: 14px; }
+
+/* Bildkarten: Foto vorne auf der Karte */
+.karten-bild { margin-top: 12px; border-radius: var(--ecke); overflow: hidden; background: var(--vertieft); display: flex; justify-content: center; }
+.karten-bild img { display: block; width: 100%; max-height: 40vh; object-fit: contain; opacity: 0; transition: opacity 150ms; }
+.karten-bild img.da, .karten-bild.vorschau img { opacity: 1; }
+.karten-bild.fehlt { min-height: 120px; }
+.karten-bild.vorschau { margin: 0 0 16px; }
+.karten-bild.vorschau img { max-height: 30vh; }
+.lernkarte .funktion { margin-top: 6px; font-size: 17px; color: var(--text-neben); }
+.bild-mini { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 8px; overflow: hidden; background: var(--vertieft); margin-right: 12px; }
+.bild-mini img { width: 100%; height: 100%; object-fit: cover; }

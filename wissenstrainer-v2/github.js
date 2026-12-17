@@ -3,7 +3,7 @@
 import { tag, neuerStand } from "./kern.js";
 
 const SCHLUESSEL = "wt2.github";
-const PRIVAT = { docs: "privat", data: "karten", bereiche: "bereiche.json" };
+const PRIVAT = { docs: "privat", data: "karten", bereiche: "bereiche.json", bildkarten: "bildkarten" };
 const OEFFENTLICH = { data: "wissenstrainer/app/data/pakete" };
 
 export const verbindung = {
@@ -163,6 +163,7 @@ export function umwandeln(bd, privat, oeffentlich) {
     pakete.push({
       id: p.id, bereich, name: p.name, herkunft,
       basis: bd.bereiche.some((b) => b.basis === p.id),
+      ...(p.bildkarten ? { bildkarten: true } : {}),
       ...(herkunft === "privat" && geteilt.has(p.id) ? { geteilt: true } : {}),
       ...(bild ? { foto: { thumb: bild.thumb, creator: bild.creator, license: bild.license, page: bild.page, query: bild.query } } : {}),
       quellen: (p.sources || []).filter((s) => s.status !== "fehler").map((s) => ({ titel: s.title || s.file, herausgeber: s.organisation || "" })),
@@ -174,6 +175,7 @@ export function umwandeln(bd, privat, oeffentlich) {
         quelle: q ? [q.organisation, q.title].filter(Boolean).join(": ") : "",
         ...(c.tipp ? { tipp: c.tipp } : {}), ...(c.explanation ? { einordnung: c.explanation } : {}),
         ...(c.quote ? { zitat: c.quote } : {}), ...(c.type ? { typ: c.type } : {}), ...(c.topic ? { thema: c.topic } : {}),
+        ...(c.bild ? { bild: c.bild } : {}),
       });
     }
   };
@@ -197,12 +199,15 @@ export async function inhaltLaden() {
     bereicheDatei = standardBereiche();
     await bereicheSpeichern("Wissenstrainer v2: Bereiche angelegt");
   }
-  const [pd, od] = await Promise.all([liste(verbindung.privatRepo, PRIVAT.data), liste(verbindung.oeffentlichRepo, OEFFENTLICH.data)]);
-  const [privat, oeffentlich] = await Promise.all([
+  const [pd, od, bk] = await Promise.all([
+    liste(verbindung.privatRepo, PRIVAT.data), liste(verbindung.oeffentlichRepo, OEFFENTLICH.data), liste(verbindung.privatRepo, PRIVAT.bildkarten),
+  ]);
+  const [privat, oeffentlich, bild] = await Promise.all([
     Promise.all(pd.map((f) => roh(verbindung.privatRepo, f.path))),
     Promise.all(od.map((f) => roh(verbindung.oeffentlichRepo, f.path))),
+    Promise.all(bk.map((f) => roh(verbindung.privatRepo, f.path))),
   ]);
-  return umwandeln(bereicheDatei, privat.filter(Boolean), oeffentlich.filter(Boolean));
+  return umwandeln(bereicheDatei, [...privat.filter(Boolean), ...bild.filter(Boolean).map(bildpaketLesen)], oeffentlich.filter(Boolean));
 }
 
 /* ---------- Hochladen ---------- */
@@ -313,6 +318,62 @@ export async function aboEntfernen(endpoint) {
 export async function erinnerungStandMelden(faellig) {
   await schreiben(verbindung.privatRepo, `${ERINNERUNG}/stand.json`,
     textBase64(JSON.stringify({ aktualisiert: new Date().toISOString(), faellig }, null, 1) + "\n"), "Wissenstrainer v2: fällige Karten");
+}
+
+/* ---------- Bildkarten (bildkarten/ im privaten Repo, bleiben immer privat) ---------- */
+
+// Datei bildkarten/<paket>.json: { version, id, name, karten: [{ id, frage, antwort, erklaerung, bild }] }
+// Fotos liegen daneben in bildkarten/bilder/<karte>.jpg. Die Auswertung fasst den Ordner nicht an.
+export const BILDFRAGE = "Wer ist das?";
+export function bildpaketLesen(d) {
+  return {
+    id: d.id, name: d.name, bildkarten: true, sources: [],
+    cards: (d.karten || []).map((c) => ({
+      id: c.id, front: c.frage || BILDFRAGE, back: c.antwort, bild: c.bild, ...(c.erklaerung ? { explanation: c.erklaerung } : {}),
+    })),
+  };
+}
+const bildpaketPfad = (id) => `${PRIVAT.bildkarten}/${id}.json`;
+const neueId = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
+const bildpaketSchreiben = (d, nachricht) =>
+  schreiben(verbindung.privatRepo, bildpaketPfad(d.id), textBase64(JSON.stringify(d, null, 1) + "\n"), nachricht);
+
+export async function bildpaketAnlegen(name, bereichId, vorhandeneIds) {
+  let id = paketId(name);
+  for (let n = 2; vorhandeneIds.has(id); n++) id = `${paketId(name)}-${n}`;
+  await bildpaketSchreiben({ version: 1, id, name, karten: [] }, `Wissenstrainer v2: Bildkarten-Paket „${name}“`);
+  bereicheDatei.zuordnung[id] = bereichId;
+  await bereicheSpeichern(`Wissenstrainer v2: „${name}“ zugeordnet`);
+  return id;
+}
+
+// Foto hochladen, dann die Karte ins Paket schreiben → Karte im Format der App
+export async function bildkarteSpeichern(pid, { frage, antwort, erklaerung }, jpeg) {
+  const id = neueId();
+  const bild = `${PRIVAT.bildkarten}/bilder/${id}.jpg`;
+  await schreiben(verbindung.privatRepo, bild, await dateiBase64(new Blob([jpeg], { type: "image/jpeg" })), `Wissenstrainer v2: Foto für Bildkarte`);
+  const d = await roh(verbindung.privatRepo, bildpaketPfad(pid));
+  if (!d) throw new Error("Paket nicht gefunden");
+  const c = { id, ...(frage && frage !== BILDFRAGE ? { frage } : {}), antwort, ...(erklaerung ? { erklaerung } : {}), bild };
+  d.karten.push(c);
+  await bildpaketSchreiben(d, `Wissenstrainer v2: Bildkarte „${antwort}“`);
+  return { id, paket: pid, frage: frage || BILDFRAGE, antwort, quelle: "", bild, ...(erklaerung ? { einordnung: erklaerung } : {}) };
+}
+
+export async function bildkarteLoeschen(pid, k) {
+  const d = await roh(verbindung.privatRepo, bildpaketPfad(pid));
+  if (d) {
+    d.karten = d.karten.filter((c) => c.id !== k.id);
+    await bildpaketSchreiben(d, `Wissenstrainer v2: Bildkarte „${k.antwort}“ gelöscht`);
+  }
+  if (k.bild) await loeschen(verbindung.privatRepo, k.bild, "Wissenstrainer v2: Foto gelöscht");
+}
+
+// Foto einer Bildkarte (aus dem privaten Repo, mit Schlüssel) als Datei-Inhalt
+export async function privatBildHolen(pfad) {
+  const res = await gh(verbindung.privatRepo, `contents/${kodiert(pfad)}${ref()}`, { headers: { Accept: "application/vnd.github.raw+json" } });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.blob();
 }
 
 /* ---------- Lernstand zwischen Geräten abgleichen (lernstand/v2.json im privaten Repo) ---------- */
