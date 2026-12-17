@@ -52,6 +52,8 @@ Plätze stehen in `app.js` in `KARTEN_PLAETZE` (Prozent der Karte, aus DESIGN.md
 
 - Bildschirme: Welt, Bereiche, Bereich, Paket, Lernen, Runde geschafft, Mein Fortschritt, Üben,
   Mehr, Sichten, Hinzufügen; Tag und Nacht.
+- Sichten nach Paket: Warten Karten aus mehreren Paketen, zeigt „Mehr → Sichten“ erst die Pakete zur
+  Auswahl (oder „Alle der Reihe nach“). Auf der Paketseite führt „… neue Karten sichten“ direkt hin.
 - Bildkarten (z. B. Personen): unter „Mehr → Neues Paket hinzufügen → Bildkarten“ ein Paket anlegen,
   dann im Paket „Bildkarte anlegen“: Foto, Name, Funktion. Vorne Foto und „Wer ist das?“, hinten Name
   und Funktion. Gespeichert in `bildkarten/` im privaten Repo (Fotos verkleinert in `bildkarten/bilder/`),
