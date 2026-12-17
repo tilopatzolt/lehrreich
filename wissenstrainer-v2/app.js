@@ -18,7 +18,7 @@ import {
   bildpaketAnlegen, bildkarteSpeichern, bildkarteLoeschen, privatBildHolen, BILDFRAGE,
 } from "./github.js";
 
-const APP_STAND = "17.12.2026";
+const APP_STAND = "17.12.2026b";
 
 /* ============================================================
    Hilfen
@@ -464,6 +464,7 @@ function zeigePaket(v, id) {
       <p class="nachweis">${p.foto ? nachweis(p.foto) : ""}<button class="link" data-bild>${p.foto ? "Bild ändern" : "Bild wählen"}</button></p>
     </div>
     <div class="seite" style="margin-top:20px">
+      ${z.entwurf ? `<a class="knopf ${f || z.aktiv ? "zweit" : ""}" style="margin-bottom:12px" href="#/sichten/${encodeURIComponent(p.id)}">${mehrzahl(z.entwurf, "neue Karte", "neue Karten")} sichten</a>` : ""}
       ${f ? `<a class="knopf" href="#/lernen/paket/${encodeURIComponent(p.id)}">Jetzt lernen (${f})</a>`
         : `<a class="knopf zweit" href="#/lernen/paketfrei/${encodeURIComponent(p.id)}" ${z.aktiv ? "" : "data-leer"}>Paket üben</a>`}
       ${p.basis ? "" : `<button class="zeile" style="margin-top:12px" data-bereich-aendern><span>Bereich</span><span class="rechts">${esc(b.name)}</span></button>`}
@@ -1149,24 +1150,50 @@ const kopf = (titel, zurueck = "#/mehr") => `<header class="kopfzeile"><a class=
 
 /* ---------- 5 · Sichten ---------- */
 
-function zeigeSichten(v) {
-  const offen = db.inhalt.karten.filter((k) => stand(k.id)?.s === "entwurf");
+const ALLE_SICHTEN = "alle";
+
+function zeigeSichten(v, paketId) {
+  const reihe = paketId === ALLE_SICHTEN;
+  if (reihe) paketId = null;
+  const alle = db.inhalt.karten.filter((k) => stand(k.id)?.s === "entwurf");
+  const offen = paketId ? alle.filter((k) => k.paket === paketId) : alle;
+  const pakete = [...new Set(offen.map((k) => k.paket))];
+  const zurueck = paketId || reihe ? (alle.length ? "#/sichten" : "#/mehr") : "#/mehr";
   if (!offen.length) {
-    v.innerHTML = `${kopf("Sichten")}<div class="leer"><h2 class="ue">Alles gesichtet.</h2><p>Neue Karten erscheinen hier, sobald ein Dokument ausgewertet ist.</p><a class="knopf zweit" href="#/welt">Zur Welt</a></div>`;
+    const rest = alle.length;
+    v.innerHTML = `${kopf("Sichten", zurueck)}<div class="leer"><h2 class="ue">${rest ? "Paket gesichtet." : "Alles gesichtet."}</h2>
+      <p>${rest ? `Es warten noch ${mehrzahl(rest, "Karte", "Karten")} aus anderen Paketen.` : "Neue Karten erscheinen hier, sobald ein Dokument ausgewertet ist."}</p>
+      ${rest ? `<a class="knopf zweit" href="#/sichten">Andere Pakete</a>` : `<a class="knopf zweit" href="#/welt">Zur Welt</a>`}</div>`;
+    return;
+  }
+  // Mehrere Pakete: erst wählen, welches gesichtet wird
+  if (!paketId && !reihe && pakete.length > 1) {
+    v.innerHTML = `
+      ${kopf("Sichten")}
+      <div class="seite">
+        <h2 class="ue">${mehrzahl(offen.length, "neue Karte", "neue Karten")}</h2>
+        <p class="neben" style="margin-top:4px">Wähle ein Paket oder sichte alle der Reihe nach.</p>
+        <a class="knopf" style="margin-top:16px" href="#/sichten/${ALLE_SICHTEN}">Alle der Reihe nach</a>
+        <div class="zeilen" style="margin-top:16px">${pakete.map((id) => {
+          const p = paket(id);
+          return `<a class="zeile" href="#/sichten/${encodeURIComponent(id)}"><span class="zeile-text">${esc(p.name)}<br><span class="neben">${esc(bereich(p.bereich).name)}</span></span><span class="rechts">${anzahlVon(offen, (k) => k.paket === id)} neu</span></a>`;
+        }).join("")}</div>
+      </div>`;
     return;
   }
   const k = offen[0];
   const p = paket(k.paket);
   v.innerHTML = `
-    ${kopf("Sichten")}
+    ${kopf("Sichten", zurueck)}
     <div class="seite">
       <h2 class="ue">${mehrzahl(offen.length, "neue Karte", "neue Karten")}</h2>
       <p class="neben" style="margin-top:4px">aus „${esc(p.name)}“ · ${esc(bereich(p.bereich).name)}</p>
       <div class="stapel">
         ${offen.length > 1 ? '<div class="hinten"></div>' : ""}
         <div class="lernkarte offen" role="group" aria-label="Karte">
+          ${kartenBildHTML(k)}
           <p class="frage" style="margin-top:0">${esc(k.frage)}</p>
-          <div class="rueck"><div class="strich"></div><p class="antwort">${esc(k.antwort)}</p>${k.quelle ? `<p class="quelle">Quelle: ${esc(k.quelle)}</p>` : ""}${k.tipp ? `<div class="tipp-block"><p class="tipp-titel">Für die Debatte</p><p class="tipp-text">${esc(k.tipp)}</p></div>` : ""}</div>
+          <div class="rueck"><div class="strich"></div><p class="antwort">${esc(k.antwort)}</p>${k.bild && k.einordnung ? `<p class="funktion">${esc(k.einordnung)}</p>` : ""}${k.quelle ? `<p class="quelle">Quelle: ${esc(k.quelle)}</p>` : ""}${k.tipp ? `<div class="tipp-block"><p class="tipp-titel">Für die Debatte</p><p class="tipp-text">${esc(k.tipp)}</p></div>` : ""}</div>
         </div>
       </div>
     </div>
@@ -1176,8 +1203,9 @@ function zeigeSichten(v) {
     </div>
     <div class="seite knopf-reihe" style="margin-top:12px">
       <button class="knopf zweit" data-bearbeiten>Bearbeiten</button>
-      <button class="knopf zweit" data-alle>Alle behalten</button>
+      <button class="knopf zweit" data-alle>${paketId ? "Paket behalten" : "Alle behalten"}</button>
     </div>`;
+  privatBilderZeigen(v);
   const el = $(".stapel .lernkarte", v);
   const entscheiden = (s) => fliegen(el, s === "aktiv" ? 1 : -1, () => sichten([k], s));
   $$("[data-urteil]", v).forEach((b) => b.onclick = () => entscheiden(b.dataset.urteil));
