@@ -15,9 +15,10 @@ import {
   lernstandUebernehmen, bereicheStand, bereicheSpeichern, bereichAnlegen, paketId, SAMMELBEREICH, paketZuordnen,
   paketBildSpeichern, paketTeilen, paketNichtTeilen, paketLink,
   erinnerungSchluessel, aboSpeichern, aboEntfernen, erinnerungStandMelden, lernstandHolen, lernstandSchreiben,
+  bildpaketAnlegen, bildkarteSpeichern, bildkarteLoeschen, privatBildHolen, BILDFRAGE,
 } from "./github.js";
 
-const APP_STAND = "16.12.2026";
+const APP_STAND = "17.12.2026";
 
 /* ============================================================
    Hilfen
@@ -137,6 +138,39 @@ window.wtBildFehlt = (img) => {
     box.innerHTML = platzHTML(JSON.parse(box.dataset.platz));
   }
 };
+
+// Fotos der Bildkarten liegen im privaten Repo und brauchen den Schlüssel. Einmal geholt, bleiben sie
+// im Gerätespeicher (eigener Speicher „wt2bild“, den der Service Worker beim Aktualisieren nicht löscht).
+const BILD_SPEICHER = "wt2bild";
+const bildAdressen = new Map();
+function privatBildUrl(pfad) {
+  if (!bildAdressen.has(pfad)) {
+    bildAdressen.set(pfad, (async () => {
+      const schluessel = new Request(`https://wt2-bildkarten.invalid/${pfad}`);
+      let cache = null;
+      try { cache = await caches.open(BILD_SPEICHER); } catch { /* ohne Zwischenspeicher */ }
+      let blob = cache && await (await cache.match(schluessel))?.blob();
+      if (!blob) {
+        blob = new Blob([await privatBildHolen(pfad)], { type: "image/jpeg" });
+        cache?.put(schluessel, new Response(blob, { headers: { "Content-Type": "image/jpeg" } })).catch(() => {});
+      }
+      return URL.createObjectURL(blob);
+    })().catch((err) => { bildAdressen.delete(pfad); throw err; }));
+  }
+  return bildAdressen.get(pfad);
+}
+// Gerade hochgeladenes Foto gleich zeigen, ohne es noch einmal zu holen
+function privatBildMerken(pfad, blob) {
+  bildAdressen.set(pfad, Promise.resolve(URL.createObjectURL(blob)));
+  caches.open(BILD_SPEICHER).then((c) => c.put(new Request(`https://wt2-bildkarten.invalid/${pfad}`), new Response(blob, { headers: { "Content-Type": "image/jpeg" } }))).catch(() => {});
+}
+const kartenBildHTML = (k, klasse = "karten-bild") => k.bild ? `<div class="${klasse}"><img alt="Foto" data-privatbild="${esc(k.bild)}"></div>` : "";
+function privatBilderZeigen(wurzel) {
+  for (const img of $$("img[data-privatbild]", wurzel)) {
+    privatBildUrl(img.dataset.privatbild).then((url) => { img.src = url; img.classList.add("da"); })
+      .catch(() => img.closest(".karten-bild, .bild-mini")?.classList.add("fehlt"));
+  }
+}
 
 function fotoHTML(foto, klasse) {
   return `<img class="bildfoto ${klasse || ""}" src="${esc(foto.thumb)}" alt="" referrerpolicy="no-referrer" decoding="async" onerror="this.remove()">`;
@@ -435,26 +469,83 @@ function zeigePaket(v, id) {
       ${p.basis ? "" : `<button class="zeile" style="margin-top:12px" data-bereich-aendern><span>Bereich</span><span class="rechts">${esc(b.name)}</span></button>`}
       <div class="zeile" style="margin-top:${p.basis ? 12 : 8}px"><span>Im täglichen Lernplan</span>
         <label class="schalter"><input type="checkbox" id="im-plan" ${imPlan(p.id) ? "checked" : ""} aria-label="Im täglichen Lernplan"><i></i></label></div>
-      <div class="knopf-reihe" style="margin-top:12px">
+      ${p.bildkarten ? `<button class="knopf ${z.aktiv ? "zweit" : ""}" style="margin-top:12px" data-bildkarte>${ic("plus")} Bildkarte anlegen</button>
+      <p class="neben" style="margin-top:8px">Bildkarten bleiben privat: Fotos liegen nur in deinem privaten Repo und werden nicht geteilt.</p>` : `<div class="knopf-reihe" style="margin-top:12px">
         <button class="knopf zweit" data-weitergeben>Weitergeben</button>
         <button class="knopf zweit" data-teilen>${p.geteilt || p.herkunft === "oeffentlich" ? "Öffentlich" : "Teilen"}</button>
         <a class="knopf zweit" href="#/zettel/${encodeURIComponent(p.id)}">Lernzettel</a>
-      </div>
+      </div>`}
       ${lernboxHTML(karten)}
       ${(p.quellen || []).length ? `<h2 class="zw abschnitt">Dokumente</h2>
         <div class="zeilen">${p.quellen.map((q) => `<div class="zeile"><span class="zeile-text">${esc(q.titel)}</span><span class="rechts">${esc(q.herausgeber || "")}</span></div>`).join("")}</div>` : ""}
       <h2 class="zw abschnitt">Karten</h2>
-      <div class="zeilen">${karten.length ? karten.map((k) => `<button class="zeile" data-karte="${esc(k.id)}"><span class="zeile-text">${esc(k.frage)}</span><span class="rechts">${esc(STATUS_WORT(stand(k.id)))}</span></button>`).join("")
-        : `<p class="neben">Noch keine Karten.${p.basis ? " Dieses Basispaket wächst mit jedem Dokument, das du hinzufügst." : ""}</p>`}</div>
+      <div class="zeilen">${karten.length ? karten.map((k) => `<button class="zeile" data-karte="${esc(k.id)}">${k.bild ? `<span class="bild-mini"><img alt="" data-privatbild="${esc(k.bild)}"></span>` : ""}<span class="zeile-text">${esc(k.bild ? k.antwort : k.frage)}</span><span class="rechts">${esc(STATUS_WORT(stand(k.id)))}</span></button>`).join("")
+        : `<p class="neben">Noch keine Karten.${p.basis ? " Dieses Basispaket wächst mit jedem Dokument, das du hinzufügst." : p.bildkarten ? " Lege oben die erste Bildkarte an." : ""}</p>`}</div>
     </div>`;
   $("#im-plan", v).onchange = (e) => pausieren(p.id, !e.target.checked);
   $("[data-bild]", v).onclick = () => bildWaehlen(p);
-  $("[data-weitergeben]", v).onclick = () => weitergeben(p);
-  $("[data-teilen]", v).onclick = () => teilenBlatt(p);
+  $("[data-weitergeben]", v)?.addEventListener("click", () => weitergeben(p));
+  $("[data-teilen]", v)?.addEventListener("click", () => teilenBlatt(p));
+  $("[data-bildkarte]", v)?.addEventListener("click", () => bildkarteAnlegen(p));
+  privatBilderZeigen(v);
   $("[data-bereich-aendern]", v)?.addEventListener("click", () => bereichAendern(p));
   $$("[data-karte]", v).forEach((x) => x.onclick = () => karteZeigen(karte(x.dataset.karte)));
   $("[data-leer]", v)?.addEventListener("click", (e) => { e.preventDefault(); melden("Erst Karten sichten, dann üben."); });
 }
+
+// Bildkarte: Foto vorne, Name (und Funktion) hinten. Das Foto wird verkleinert (höchstens 600 Pixel).
+function bildkarteAnlegen(p) {
+  let jpeg = null;
+  blatt(`
+    <h2 class="ue">Bildkarte anlegen</h2>
+    <div class="feld"><label for="bk-foto">Foto</label><input id="bk-foto" type="file" accept="image/*"></div>
+    <div class="karten-bild vorschau" hidden><img alt="Vorschau"></div>
+    <div class="feld"><label for="bk-antwort">Name (Antwort)</label><input id="bk-antwort" autocomplete="off" placeholder="z. B. Vorname Nachname"></div>
+    <div class="feld"><label for="bk-erklaerung">Funktion (steht unter dem Namen)</label><input id="bk-erklaerung" autocomplete="off" placeholder="z. B. Sprecherin für Bildung"></div>
+    <div class="feld"><label for="bk-frage">Frage</label><input id="bk-frage" autocomplete="off" value="${esc(BILDFRAGE)}"></div>
+    <div class="knoepfe"><button class="knopf" data-speichern>Speichern</button><button class="knopf zweit" data-zu>Abbrechen</button></div>`, (bl) => {
+    $("[data-zu]", bl).onclick = blattZu;
+    $("#bk-foto", bl).onchange = async (e) => {
+      const datei = e.target.files[0];
+      if (!datei) return;
+      try {
+        jpeg = (await alsJpeg(datei, 600)).bytes;
+        const vs = $(".vorschau", bl);
+        $("img", vs).src = URL.createObjectURL(new Blob([jpeg], { type: "image/jpeg" }));
+        vs.hidden = false;
+      } catch (err) {
+        jpeg = null;
+        melden(err.message);
+      }
+    };
+    $("[data-speichern]", bl).onclick = async (e) => {
+      const antwort = $("#bk-antwort", bl).value.trim();
+      if (!jpeg) return melden("Bitte ein Foto wählen.");
+      if (!antwort) return melden("Bitte den Namen eingeben.");
+      const knopf = e.currentTarget;
+      knopf.disabled = true;
+      knopf.textContent = "Wird gespeichert …";
+      try {
+        const k = await bildkarteSpeichern(p.id, { frage: $("#bk-frage", bl).value.trim() || BILDFRAGE, antwort, erklaerung: $("#bk-erklaerung", bl).value.trim() }, jpeg);
+        privatBildMerken(k.bild, new Blob([jpeg], { type: "image/jpeg" }));
+        db.inhalt.karten.push(k);
+        // selbst angelegt: gleich im Lernplan, ohne Sichten
+        db.stand.karten[k.id] = { ...standNeuAktiv() };
+        geaendert(k.id);
+        speichern();
+        blattZu();
+        melden(`„${antwort}“ angelegt`);
+        zeichnen();
+        abgleichen();
+      } catch (err) {
+        knopf.disabled = false;
+        knopf.textContent = "Speichern";
+        melden(`Speichern fehlgeschlagen: ${err.message}`);
+      }
+    };
+  });
+}
+const standNeuAktiv = () => ({ s: "aktiv", faellig: null, iv: 0, ease: 2.5, wdh: 0, fehler: 0, zuletzt: null });
 
 // Paket einem anderen Bereich zuordnen (Basispakete gehören fest zu ihrem Bereich)
 function bereichAendern(p) {
@@ -693,15 +784,29 @@ function karteZeigen(k) {
   const p = paket(k.paket);
   blatt(`
     <p class="neben">${esc(bereich(p.bereich).name)} · ${esc(p.name)}</p>
+    ${kartenBildHTML(k)}
     <p style="font-size:26px;font-weight:600;line-height:1.25;margin-top:12px">${esc(k.frage)}</p>
     <div style="height:4px;border-radius:2px;background:var(--trenner);margin:24px 0 20px"></div>
     <p style="font-size:22px;font-weight:700;line-height:1.25">${esc(k.antwort)}</p>
     ${k.quelle ? `<p class="neben" style="margin-top:8px">Quelle: ${esc(k.quelle)}</p>` : ""}
     ${k.tipp ? `<div class="tipp-block"><p class="tipp-titel">Für die Debatte</p><p class="tipp-text">${esc(k.tipp)}</p></div>` : ""}
     ${k.einordnung ? `<div class="tipp-block"><p class="tipp-titel">Einordnung</p><p class="tipp-text">${esc(k.einordnung)}</p></div>` : ""}
-    <div class="knoepfe" style="margin-top:24px"><button class="knopf zweit" data-bearbeiten>Bearbeiten</button><button class="knopf zweit" data-zu>Schließen</button></div>`, (bl) => {
+    <div class="knoepfe" style="margin-top:24px"><button class="knopf zweit" data-bearbeiten>Bearbeiten</button>
+      ${k.bild ? `<button class="knopf zweit" data-loeschen>Karte löschen</button>` : ""}<button class="knopf zweit" data-zu>Schließen</button></div>`, (bl) => {
+    privatBilderZeigen(bl);
     $("[data-zu]", bl).onclick = blattZu;
     $("[data-bearbeiten]", bl).onclick = () => bearbeiten(k);
+    $("[data-loeschen]", bl)?.addEventListener("click", () => frage("Bildkarte löschen?", `„${k.antwort}“ und das Foto werden gelöscht, auch im privaten Repo.`, "Löschen", async () => {
+      try {
+        await bildkarteLoeschen(p.id, k);
+        db.inhalt.karten = db.inhalt.karten.filter((x) => x.id !== k.id);
+        speichern();
+        melden("Gelöscht");
+        zeichnen();
+      } catch (err) {
+        melden(`Löschen fehlgeschlagen: ${err.message}`);
+      }
+    }));
   });
 }
 
@@ -761,7 +866,10 @@ function zeigeLernen(v, art = "plan", id) {
   const k = karte(runde.karten[runde.i]);
   const p = paket(k.paket);
   const gesamt = runde.karten.length;
-  if (runde.i === 0) feierVorladen();
+  if (runde.i === 0) {
+    feierVorladen();
+    for (const id of runde.karten) { const b = karte(id)?.bild; if (b) privatBildUrl(b).catch(() => {}); }
+  }
   v.innerHTML = `
     <section class="lernen">
       <div class="lernen-kopf">
@@ -772,10 +880,12 @@ function zeigeLernen(v, art = "plan", id) {
       <div class="lernkarte-platz">
         <div class="lernkarte" role="button" tabindex="0" aria-label="Antwort zeigen">
           <p class="wo">${esc(bereich(p.bereich).name)} · ${esc(p.name)}</p>
+          ${kartenBildHTML(k)}
           <p class="frage">${esc(k.frage)}</p>
           <div class="rueck">
             <div class="strich"></div>
             <p class="antwort">${esc(k.antwort)}</p>
+            ${k.bild && k.einordnung ? `<p class="funktion">${esc(k.einordnung)}</p>` : ""}
             ${k.quelle ? `<p class="quelle">Quelle: ${esc(k.quelle)}</p>` : ""}
             ${k.tipp ? `<div class="tipp-block"><p class="tipp-titel">Für die Debatte</p><p class="tipp-text">${esc(k.tipp)}</p></div>` : ""}
           </div>
@@ -789,6 +899,7 @@ function zeigeLernen(v, art = "plan", id) {
     </section>`;
 
   const el = $(".lernkarte", v);
+  privatBilderZeigen(v);
   // Tippen dreht die Karte, beliebig oft hin und her. Bewerten geht, sobald die Antwort einmal zu sehen war.
   let gesehen = false;
   const umdrehen = () => {
@@ -1102,18 +1213,20 @@ function hinzufuegen(bereichId) {
       <button type="button" data-wert="text" class="an">Text einfügen</button>
       <button type="button" data-wert="datei">Datei</button>
       <button type="button" data-wert="foto">Foto</button>
+      <button type="button" data-wert="bildkarten">Bildkarten</button>
     </div>
+    <p class="neben" data-fuer="bildkarten" hidden style="margin-bottom:16px">Ein Paket für Karten mit Foto vorne und Text hinten, z. B. Personen mit Name und Funktion. Die Karten legst du danach im Paket an, eine nach der anderen.</p>
     <div class="feld" data-fuer="text"><label for="h-text">Text</label><textarea id="h-text" placeholder="Text hier einfügen …"></textarea></div>
     <div class="feld" data-fuer="datei" hidden><label for="h-datei">Datei (PDF, Word, Text)</label><input id="h-datei" type="file" accept=".pdf,.docx,.txt,.md,.html,.htm"></div>
     <div class="feld" data-fuer="foto" hidden><label for="h-foto">Fotos von Textseiten – mehrere werden ein Dokument, je Foto eine Seite</label><input id="h-foto" type="file" accept="image/*" multiple></div>
     <div class="feld"><label for="h-titel">Titel</label><input id="h-titel" autocomplete="off" placeholder="z. B. Startchancen-Programm"></div>
     <div class="feld"><label for="h-bereich">Bereich</label>
       <span class="auswahl"><select id="h-bereich">${bereiche.map((b) => `<option value="${esc(b.id)}" ${b.id === bereichId ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>${ic("auf")}</span></div>
-    <div class="wahl" data-gruppe="ziel" style="margin-bottom:8px">
+    <div class="wahl" data-gruppe="ziel" data-ohne-bildkarten style="margin-bottom:8px">
       <button type="button" data-wert="neu" class="an">Neues Paket</button>
       <button type="button" data-wert="basis">Zum Basispaket</button>
     </div>
-    <p class="neben" style="margin-bottom:16px">Pakete bleiben, wie sie sind. Nur das Basispaket eines Bereichs wächst. Neue Bereiche legst du unter „Mehr“ an.</p>
+    <p class="neben" data-ohne-bildkarten style="margin-bottom:16px">Pakete bleiben, wie sie sind. Nur das Basispaket eines Bereichs wächst. Neue Bereiche legst du unter „Mehr“ an.</p>
     <button class="knopf" data-los>Karten erzeugen</button>`, (bl) => {
     $$("[data-gruppe] button[data-wert]", bl).forEach((b) => b.onclick = () => {
       const g = b.closest("[data-gruppe]");
@@ -1121,6 +1234,8 @@ function hinzufuegen(bereichId) {
       if (g.dataset.gruppe === "art") {
         art = b.dataset.wert;
         $$("[data-fuer]", bl).forEach((f) => f.hidden = f.dataset.fuer !== art);
+        $$("[data-ohne-bildkarten]", bl).forEach((f) => f.hidden = art === "bildkarten");
+        $("[data-los]", bl).textContent = art === "bildkarten" ? "Paket anlegen" : "Karten erzeugen";
       } else ziel = b.dataset.wert;
     });
     $("[data-los]", bl).onclick = async (e) => {
@@ -1128,6 +1243,21 @@ function hinzufuegen(bereichId) {
       const datei = $("#h-datei", bl).files[0];
       const fotos = [...$("#h-foto", bl).files];
       const titel = $("#h-titel", bl).value.trim();
+      if (art === "bildkarten") {
+        if (!titel) return melden("Bitte einen Titel eingeben.");
+        e.currentTarget.disabled = true;
+        try {
+          const id = await bildpaketAnlegen(titel, $("#h-bereich", bl).value, new Set(db.inhalt.pakete.map((x) => x.id)));
+          db.inhalt.pakete.push({ id, bereich: $("#h-bereich", bl).value, name: titel, herkunft: "privat", bildkarten: true, quellen: [] });
+          inhaltSetzen(db.inhalt);
+          blattZu();
+          location.hash = `#/paket/${encodeURIComponent(id)}`;
+        } catch (err) {
+          e.currentTarget.disabled = false;
+          melden(`Anlegen fehlgeschlagen: ${err.message}`);
+        }
+        return;
+      }
       if (art === "text" && !text.trim()) return melden("Bitte zuerst Text einfügen.");
       if (art === "datei" && !datei) return melden("Bitte eine Datei wählen.");
       if (art === "foto" && !fotos.length) return melden("Bitte ein Foto aufnehmen oder auswählen.");
@@ -1176,7 +1306,10 @@ function alsJpeg(datei, max = 2000) {
       const f = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
       const w = Math.round(img.naturalWidth * f), h = Math.round(img.naturalHeight * f);
       const c = Object.assign(document.createElement("canvas"), { width: w, height: h });
-      c.getContext("2d").drawImage(img, 0, 0, w, h);
+      const g = c.getContext("2d");
+      g.fillStyle = "#fff"; // durchsichtige Bilder (PNG) bekommen weißen statt schwarzen Grund
+      g.fillRect(0, 0, w, h);
+      g.drawImage(img, 0, 0, w, h);
       URL.revokeObjectURL(url);
       c.toBlob(async (b) => b ? ok({ bytes: new Uint8Array(await b.arrayBuffer()), w, h }) : fehler(new Error("Foto nicht lesbar")), "image/jpeg", 0.82);
     };

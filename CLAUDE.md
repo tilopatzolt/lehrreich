@@ -68,5 +68,8 @@ Anleitung: `wissenstrainer-v2/README.md`.
 - Lernbox (Fach 0–6) und Abgleich zwischen Geräten in `kern.js` (`bewerten`, `standZusammenfuehren`);
   Lernstand liegt zusätzlich in `lernstand/v2.json` im privaten Repo, je Karte gewinnt der spätere
   Zeitpunkt `t` (gesetzt über `geaendert()` in `daten.js` – bei jeder neuen Änderungsstelle mitsetzen).
+- Bildkarten (Foto vorne, Text hinten): `bildkarten/<paket>.json` + `bildkarten/bilder/<karte>.jpg` im
+  privaten Repo, schreibt nur die App (`github.js`); Fotos holt `privatBildUrl()` mit Schlüssel und
+  speichert sie im Cache `wt2bild`. Bildkarten-Pakete nie teilen oder veröffentlichen.
 - Bei Änderungen `APP_STAND` in `app.js` und `VERSION` in `sw.js` erhöhen.
 - Logik-Tests: `node wissenstrainer-v2/test/kern.test.mjs` und `test/github.test.mjs`.

@@ -52,6 +52,10 @@ Plätze stehen in `app.js` in `KARTEN_PLAETZE` (Prozent der Karte, aus DESIGN.md
 
 - Bildschirme: Welt, Bereiche, Bereich, Paket, Lernen, Runde geschafft, Mein Fortschritt, Üben,
   Mehr, Sichten, Hinzufügen; Tag und Nacht.
+- Bildkarten (z. B. Personen): unter „Mehr → Neues Paket hinzufügen → Bildkarten“ ein Paket anlegen,
+  dann im Paket „Bildkarte anlegen“: Foto, Name, Funktion. Vorne Foto und „Wer ist das?“, hinten Name
+  und Funktion. Gespeichert in `bildkarten/` im privaten Repo (Fotos verkleinert in `bildkarten/bilder/`),
+  nie geteilt; die Auswertung fasst den Ordner nicht an.
 - Darstellung „Automatisch“ (Mehr → Einstellungen): Tag ab Sonnenaufgang, Nacht ab Sonnenuntergang in
   Berlin; die App rechnet die Zeiten selbst aus und wechselt auch, während sie offen ist.
 - Aufbau Bereich → Paket → Karten. Pakete bleiben, wie sie sind; nur das Basispaket eines Bereichs

@@ -1,6 +1,6 @@
 // Prüft die Umwandlung der Pakete und die Übernahme des Lernstands: node wissenstrainer-v2/test/github.test.mjs
 import assert from "node:assert/strict";
-import { umwandeln, standUebernehmen, lernstandUebernehmen, bereichAnlegen, paketId, SAMMELBEREICH } from "../github.js";
+import { umwandeln, standUebernehmen, lernstandUebernehmen, bereichAnlegen, paketId, SAMMELBEREICH, bildpaketLesen, BILDFRAGE } from "../github.js";
 
 // Ordnername → Kennung wie in pipeline/extract.py
 assert.equal(paketId("Qualitätsstrategie Senat"), "qualitaetsstrategie-senat");
@@ -57,5 +57,20 @@ assert.equal(u.karten.c1.zuletzt, "gewusst");
 assert.deepEqual(u.aenderungen.c1, { frage: "Neu?", antwort: "Neu." });
 assert.deepEqual(u.log["2026-11-20"], { gelernt: 9, neu: 3 });
 assert.deepEqual(u.pausiert, { flexmaster: true });
+
+// Bildkarten-Paket: Foto vorne, Name und Funktion hinten; ohne Zuordnung in den Sammelbereich
+{
+  const bd = { bereiche: [bereichAnlegen("schule", "Schule", "schule"), bereichAnlegen(SAMMELBEREICH, "Bildungsreise", "allgemein")], zuordnung: {} };
+  const datei = { version: 1, id: "gruene-agh", name: "Grüne im AGH", karten: [
+    { id: "aa", antwort: "Erika Muster", erklaerung: "Sprecherin für Bildung", bild: "bildkarten/bilder/aa.jpg" },
+    { id: "bb", frage: "Welche Funktion?", antwort: "Fraktionsvorsitz", bild: "bildkarten/bilder/bb.jpg" },
+  ] };
+  const i = umwandeln(bd, [bildpaketLesen(datei)], []);
+  const p = i.pakete.find((x) => x.id === "gruene-agh");
+  assert.ok(p.bildkarten); assert.equal(p.bereich, SAMMELBEREICH); assert.equal(p.herkunft, "privat");
+  const [a, b] = i.karten.filter((k) => k.paket === "gruene-agh");
+  assert.deepEqual([a.frage, a.antwort, a.einordnung, a.bild], [BILDFRAGE, "Erika Muster", "Sprecherin für Bildung", "bildkarten/bilder/aa.jpg"]);
+  assert.equal(b.frage, "Welche Funktion?"); assert.equal(b.einordnung, undefined);
+}
 
 console.log("GitHub-Umwandlung und Übernahme: alle Prüfungen bestanden");
